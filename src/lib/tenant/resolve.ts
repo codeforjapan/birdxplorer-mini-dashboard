@@ -29,6 +29,13 @@ function shortHash(text: string): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+// recluster でしか使わない項目。変えても既存ノートの分類結果は変わらないので版に混ぜない
+const RECLUSTER_ONLY_TAXONOMY: ReadonlySet<keyof Taxonomy> = new Set([
+  "overMergeCounterExample",
+  "clusterNamingGoodExampleSingle",
+  "clusterNamingBadExampleSingle",
+]);
+
 /**
  * 分類結果を左右する上書きを版に混ぜる。reclassify は版が現行と違うノートだけを選ぶので、
  * 型の版のままだと事例の基準を変えても対象が0件になる。型の既定と同じ値なら型の版のまま
@@ -38,8 +45,10 @@ function classifierVersionOf(
   preset: (typeof TENANT_PRESETS)[keyof typeof TENANT_PRESETS],
   effective: Pick<TenantConfig, "taxonomy" | "relevanceMode" | "relevanceThreshold">,
 ): string {
-  const key = (c: typeof effective) =>
-    JSON.stringify([c.taxonomy, c.relevanceMode, c.relevanceMode === "score" ? c.relevanceThreshold : null]);
+  const key = (c: typeof effective) => {
+    const used = Object.entries(c.taxonomy).filter(([k]) => !RECLUSTER_ONLY_TAXONOMY.has(k as keyof Taxonomy));
+    return JSON.stringify([used, c.relevanceMode, c.relevanceMode === "score" ? c.relevanceThreshold : null]);
+  };
   const current = key(effective);
   return current === key(preset) ? preset.classifierVersion : `${preset.classifierVersion}+${shortHash(current)}`;
 }

@@ -104,7 +104,8 @@ export async function readTenantIndex(): Promise<TenantIndexEntry[]> {
  * 公開ページ用。ホスト名ラベルから slug を引く。再検証は600秒にする。fetch に短い間隔を付けると、
  * ISR の日次レポートの再生成がその間隔に縮み、そのたびに Blob の list が走る（トップは searchParams を
  * 読むので毎回描画され、この値は対応表の鮮度だけを決める）。管理画面の保存は公開ページのキャッシュを
- * 消すので（admin/actions.ts）この間隔を待たない。スクリプトでの変更は最大でこの間隔だけ古い対応が残る。
+ * 消す（admin/actions.ts）が、index.json は Blob の CDN に最大60秒残るので、その間に開かれると古い対応が
+ * この間隔だけ残る。スクリプトでの変更はキャッシュを消さないので、同じく最大でこの間隔だけ残る。
  * ラベルが無ければ null（404）。slug では探さない（あるラベルが別の事例の slug と同じとき取り違えるため）。
  * 読み取り失敗・破損は readPublicConfig と同じ理由で例外にする。
  */

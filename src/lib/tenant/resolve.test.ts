@@ -77,6 +77,13 @@ describe("resolveTenantConfig の分類版", () => {
     expect(version({ binMinutes: 10 })).toBe(base);
   });
 
+  it("recluster でしか使わない項目を変えても版は変わらない", () => {
+    expect(version({ taxonomy: { overMergeCounterExample: "別の反例" } })).toBe(TENANT_PRESETS.disaster.classifierVersion);
+    expect(version({ taxonomy: { clusterNamingGoodExampleSingle: "別の例" } })).toBe(
+      TENANT_PRESETS.disaster.classifierVersion,
+    );
+  });
+
   it("分類を左右する上書きで版が変わり、値ごとに異なり、同じ値なら同じになる", () => {
     const a = version({ relevanceThreshold: 50 });
     expect(a).not.toBe(TENANT_PRESETS.disaster.classifierVersion);
