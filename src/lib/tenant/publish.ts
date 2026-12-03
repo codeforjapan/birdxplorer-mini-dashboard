@@ -81,11 +81,14 @@ function toIndexEntry(rec: TenantRecord): Omit<TenantIndexEntry, "hostLabel"> & 
  * index を差分更新しないのは、DB の一覧と食い違ったまま残る経路を作らないため。
  */
 export async function publishTenant(rec: TenantRecord): Promise<void> {
-  // Blob は URL を知っていれば誰でも読めるので、下書きの題名・説明・期間は書かない（公開中から戻したら消す）
-  const configPath = tenantPaths(rec.slug).config;
-  if (rec.status === "draft") await deleteBlob(configPath);
-  else await writeJson(configPath, toPublicConfig(resolveTenantConfig(rec)));
+  if (rec.status !== "draft") await writeJson(tenantPaths(rec.slug).config, toPublicConfig(resolveTenantConfig(rec)));
   const all = await listTenants();
+  // Blob は URL を知っていれば誰でも読めるので、下書きの題名・説明・期間は置かない。この事例に限らず
+  // 全下書きを消すのは、この仕組みより前に書かれたものや、排他の無い公開処理同士が割り込んで書き戻した
+  // もの（searchlight-stop と管理画面の保存など）を次の保存で片付けるため
+  for (const t of all) {
+    if (t.status === "draft") await deleteBlob(tenantPaths(t.slug).config);
+  }
   await writeJson(TENANT_INDEX_PATH, all.map(toIndexEntry), { maxAgeSeconds: INDEX_MAX_AGE });
 }
 

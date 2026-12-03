@@ -172,6 +172,23 @@ describe("publishTenant の下書き", () => {
     expect(blob.del).toHaveBeenCalledWith("https://blob.example/tenants/draftslug1/config.json", expect.anything());
   });
 
+  it("他の事例を公開したときも、下書きに残っている config.json を消す", async () => {
+    const pub = record("active0001");
+    const draft = record("draftslug2", { status: "draft" });
+    repo.listTenants.mockResolvedValue([pub, draft]);
+    blob.list.mockImplementation(async (opts?: { prefix?: string }) => ({
+      blobs:
+        opts?.prefix === "tenants/draftslug2/config.json"
+          ? [{ pathname: "tenants/draftslug2/config.json", url: "https://blob.example/tenants/draftslug2/config.json" }]
+          : [],
+    }));
+
+    await publishTenant(pub);
+
+    expect(blob.put.mock.calls.map((c) => c[0])).toEqual(["tenants/active0001/config.json", "tenants/index.json"]);
+    expect(blob.del).toHaveBeenCalledExactlyOnceWith("https://blob.example/tenants/draftslug2/config.json", expect.anything());
+  });
+
   it("config.json が無ければ消さない", async () => {
     const rec = record("draftslug1", { status: "draft" });
     repo.listTenants.mockResolvedValue([rec]);

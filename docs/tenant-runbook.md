@@ -136,7 +136,7 @@
    pnpm exec tsx --env-file=.env.local scripts/tenant-upsert.ts tenants/examples/disaster.example.json
    ```
 
-   検証 → `migrate()` → `tenants` に upsert → Blob の `tenants/{slug}/config.json` と `tenants/index.json` を更新、の順。作成したときは採番した slug が出るので、以後の更新は JSON にその slug を書いて流し直す。
+   検証 → `migrate()` → `tenants` に upsert → Blob の `tenants/{slug}/config.json`（`draft` なら書かずに消す。他の下書きの残りも消す）と `tenants/index.json` を更新、の順。作成したときは採番した slug が出るので、以後の更新は JSON にその slug を書いて流し直す。
    Blob の更新で失敗すると「DB には反映済み・Blob は未反映」と出て終了コード 1 になる。同じコマンドをそのまま流し直せばよい（upsert も書き出しも冪等）。
 3. **ドメインの作業は不要**: `https://{URL}.<親ドメイン>/` は §3 のワイルドカードでそのまま引ける
 4. **表示を確認する**: `https://{URL}.<親ドメイン>/` を開く。登録の無いホストと `draft` の事例は 404 になる（作業中の事例を公開しないため）。`draft` の設定（題名・説明など）は公開 Blob に書かない（Blob は URL を知れば誰でも読めるため）。手元の `pnpm dev` で `?mock=1` を付ければモックデータで見た目を確認できるが、題名などは仮の値になる。設定の中身は管理画面の編集画面で確かめる。`status` を `active` にすると、次の dispatch から収集が始まる（ingest は slug 順に5枠へ割り当てられ、最大10分で最初の実行が来る）
