@@ -7,8 +7,8 @@ import { ensureMigrated } from "../../cron/_lib/migrate-once";
 import { classifyBatch, type Candidate } from "../../cron/ingest/classify";
 
 /**
- * Stage 1 のプロンプト改訂（型の classifierVersion が上がったとき）に、1事例の既存ノートを
- * 新しい基準で再分類するための管理用エンドポイント。`?tenant=<slug>` 必須。
+ * 分類版が変わったとき（型のプロンプト改訂、または事例の分類に効く上書きの変更。tenant/resolve.ts）に、
+ * 1事例の既存ノートを新しい基準で再分類するための管理用エンドポイント。`?tenant=<slug>` 必須。
  *
  * `ingest` とは別ジョブにする理由: ingest は「まだ notes に無いノート」だけを分類する
  * 経路であり、既存の分類済み行を洗い直す用途とは目的も安全条件も異なる

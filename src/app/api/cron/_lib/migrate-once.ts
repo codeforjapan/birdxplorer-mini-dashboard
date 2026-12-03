@@ -8,7 +8,7 @@ import { migrate } from "@/lib/db";
  * モジュールスコープの Promise でメモ化し、同一 Lambda 実行環境内のウォームリユース時は
  * 2回目以降ノーオペにする（db.ts の sql() のメモ化と同じ考え方）。
  *
- * 認証チェックより後（runCronJob の body 内）から呼ぶこと。こうすることで
+ * 認証チェックより後（runTenantCronJob の body 内）から呼ぶこと。こうすることで
  * 未認証リクエストが DATABASE_URL 未設定環境でも migrate() を叩いて無駄に落ちるのを防げる。
  */
 let migratedPromise: Promise<void> | undefined;

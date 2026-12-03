@@ -11,6 +11,7 @@ import { ReportSection } from "@/app/_components/ReportSection";
 
 // 日次ダイジェストは確定後に書き換えられない(spec.md §5.2)。頻繁な再検証は不要だが、
 // 「初回アクセス時にはまだ生成されていなかった日」を後から拾えるよう、無期限キャッシュにはしない。
+// 実際の再生成は、設定と index.json の読み取り（600秒）に縮む（fetch の短い間隔がページに効くため）
 export const revalidate = 3600;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,7 +45,7 @@ export default async function DailyReportPage({ params }: { params: Params }) {
   const { slug, config } = tenant;
   const paths = tenantPaths(slug);
 
-  // 本文も設定と同じく、読み取り失敗は 404 にしない（revalidate の1時間、生成済みのレポートが 404 で固定されるため）
+  // 本文も設定と同じく、読み取り失敗は 404 にしない（次の再生成まで生成済みのレポートが 404 で固定されるため）
   let markdown: string | null;
   try {
     markdown = await readTextStrict(paths.dailyReport(date));
