@@ -21,6 +21,10 @@ describe("isBackfilling", () => {
     expect(isBackfilling(null)).toBe(false);
     expect(isBackfilling(ingestRun({}))).toBe(false);
   });
+
+  it("直近の ingest が失敗していれば、繰り越しの有無が分からないので遡り中とみなす", () => {
+    expect(isBackfilling({ ...ingestRun({}), ok: false, error: "boom" })).toBe(true);
+  });
 });
 
 describe("pickSpreadSamples", () => {

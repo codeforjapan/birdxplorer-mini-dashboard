@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TENANT_PRESETS } from "./presets";
 import { isTenantMonitoring, isTenantMonitoringEnded, resolveTenantConfig, toPublicConfig } from "./resolve";
-import type { TenantSettings } from "./types";
+import type { TenantRecord, TenantSettings } from "./types";
 
 const S: TenantSettings = {
   slug: "test",
@@ -62,6 +62,33 @@ describe("resolveTenantConfig", () => {
       overrides: { taxonomy: { relevantExamples: "  " } },
     });
     expect(cfg.taxonomy.relevantExamples).toBe(TENANT_PRESETS.disaster.taxonomy.relevantExamples);
+  });
+});
+
+describe("resolveTenantConfig の分類版", () => {
+  const version = (overrides: TenantRecord["overrides"], type: TenantRecord["type"] = "disaster") =>
+    resolveTenantConfig({ slug: "test", type, status: "active", settings: S, overrides }).classifierVersion;
+
+  it("上書きが無い・型の既定と同じ・空文字だけなら型の版のまま", () => {
+    const base = TENANT_PRESETS.disaster.classifierVersion;
+    expect(version({})).toBe(base);
+    expect(version({ relevanceThreshold: 60, relevanceMode: "score" })).toBe(base);
+    expect(version({ taxonomy: { relevantExamples: "  " } })).toBe(base);
+    expect(version({ binMinutes: 10 })).toBe(base);
+  });
+
+  it("分類を左右する上書きで版が変わり、値ごとに異なり、同じ値なら同じになる", () => {
+    const a = version({ relevanceThreshold: 50 });
+    expect(a).not.toBe(TENANT_PRESETS.disaster.classifierVersion);
+    expect(a.startsWith(`${TENANT_PRESETS.disaster.classifierVersion}+`)).toBe(true);
+    expect(version({ relevanceThreshold: 50 })).toBe(a);
+    expect(version({ relevanceThreshold: 40 })).not.toBe(a);
+    expect(version({ relevanceMode: "binary" })).not.toBe(TENANT_PRESETS.disaster.classifierVersion);
+    expect(version({ taxonomy: { searchTermExamples: "「X」" } })).not.toBe(TENANT_PRESETS.disaster.classifierVersion);
+  });
+
+  it("二値判定ではしきい値を変えても版は変わらない（判定に使わないため）", () => {
+    expect(version({ relevanceThreshold: 10 }, "election")).toBe(TENANT_PRESETS.election.classifierVersion);
   });
 });
 

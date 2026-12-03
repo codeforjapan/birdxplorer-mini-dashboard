@@ -4,6 +4,7 @@ import type { TenantRecord, TenantSettings } from "./types";
 const blob = vi.hoisted(() => ({
   put: vi.fn(async (pathname: string) => ({ url: `https://blob.example/${pathname}` })),
   list: vi.fn(async () => ({ blobs: [] as { pathname: string; url: string }[] })),
+  del: vi.fn(async () => undefined),
 }));
 vi.mock("@vercel/blob", () => blob);
 
@@ -64,6 +65,7 @@ beforeEach(() => {
   vi.stubEnv("DATABASE_URL", "postgres://unused");
   blob.put.mockClear();
   blob.list.mockClear();
+  blob.del.mockClear();
   blob.list.mockImplementation(async () => ({ blobs: [] }));
 });
 
@@ -112,7 +114,6 @@ describe("publishTenant", () => {
       },
       {
         slug: "b",
-        hostLabel: "b",
         status: "draft",
         monitorStartAt: 1000,
         monitorEndDate: "2026-12-31",
@@ -157,6 +158,28 @@ describe("readTenantIndex", () => {
   });
 });
 
+describe("publishTenant の下書き", () => {
+  it("下書きは config.json を書かず、公開中から戻ったときに残っている config.json を消す", async () => {
+    const rec = record("draftslug1", { status: "draft" });
+    repo.listTenants.mockResolvedValue([rec]);
+    blob.list.mockImplementation(async () => ({
+      blobs: [{ pathname: "tenants/draftslug1/config.json", url: "https://blob.example/tenants/draftslug1/config.json" }],
+    }));
+
+    await publishTenant(rec);
+
+    expect(blob.put.mock.calls.map((c) => c[0])).toEqual(["tenants/index.json"]);
+    expect(blob.del).toHaveBeenCalledWith("https://blob.example/tenants/draftslug1/config.json", expect.anything());
+  });
+
+  it("config.json が無ければ消さない", async () => {
+    const rec = record("draftslug1", { status: "draft" });
+    repo.listTenants.mockResolvedValue([rec]);
+    await publishTenant(rec);
+    expect(blob.del).not.toHaveBeenCalled();
+  });
+});
+
 describe("findSlugByHostLabel / readPublicTenant", () => {
   const entry = (slug: string, hostLabel?: string) => ({
     slug,
@@ -180,6 +203,14 @@ describe("findSlugByHostLabel / readPublicTenant", () => {
     );
     expect(await findSlugByHostLabel("okinawa")).toBe("k3x9q2m7ta");
     expect(await findSlugByHostLabel("okinawa-2026")).toBe("okinawa");
+    expect(await findSlugByHostLabel("k3x9q2m7ta")).toBeNull();
+  });
+
+  it("下書きの行はラベルでも slug でも引かない", async () => {
+    serve(
+      "tenants/index.json",
+      async () => new Response(JSON.stringify([{ ...entry("k3x9q2m7ta"), status: "draft" }])),
+    );
     expect(await findSlugByHostLabel("k3x9q2m7ta")).toBeNull();
   });
 

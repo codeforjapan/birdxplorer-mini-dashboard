@@ -3,7 +3,7 @@ import { hasSearchlightConfig } from "@/lib/env";
 import { disableCollection } from "@/lib/searchlight";
 import { createSession } from "@/lib/searchlight-http";
 import { publishTenant } from "@/lib/tenant/publish";
-import { markSearchlightStopped } from "@/lib/tenant/repo";
+import { getTenant, markSearchlightStopped } from "@/lib/tenant/repo";
 
 // Searchlight のトークン取得に fetch を使うのみだが、他 cron と揃えて Node ランタイムで動かす。
 export const runtime = "nodejs";
@@ -18,7 +18,7 @@ export const maxDuration = 60;
  * Vercel cron は GET で叩く。POST は手動実行用。
  */
 export async function GET(req: Request): Promise<Response> {
-  return runTenantShutdownJob("searchlight-stop", req, async (cfg, rec): Promise<Record<string, number>> => {
+  return runTenantShutdownJob("searchlight-stop", req, async (cfg): Promise<Record<string, number>> => {
     if (cfg.searchlightTopicId === null) return { skipped: 1 };
     // topic があるのに資格情報が無いのは設定漏れ。skip で 200 にすると収集＝課金が続いていることに気づけない
     if (!hasSearchlightConfig()) throw new Error("searchlightTopicId があるのに Searchlight の環境変数が未設定");
@@ -35,7 +35,9 @@ export async function GET(req: Request): Promise<Response> {
     // 記録に失敗した場合は失敗として残し、翌日また止め直す（停止は冪等）。
     const stoppedAt = Date.now();
     await markSearchlightStopped(cfg.slug, stoppedAt);
-    await publishTenant({ ...rec, searchlightStoppedAt: stoppedAt });
+    // ジョブ開始時に読んだ事例を書くと、停止を待つ間に保存された設定を古い内容で戻してしまう
+    const latest = await getTenant(cfg.slug);
+    if (latest) await publishTenant(latest);
 
     return { topicsDisabled, requests: session.requestCount };
   });

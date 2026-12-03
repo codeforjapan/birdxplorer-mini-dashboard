@@ -14,6 +14,14 @@ import { migrate } from "@/lib/db";
 let migratedPromise: Promise<void> | undefined;
 
 export function ensureMigrated(): Promise<void> {
-  migratedPromise ??= migrate().then(() => undefined);
+  // 失敗は覚えない。dispatch が事例数ぶん同時に起こすと、同じ未適用ファイルを並行に流して
+  // 片方がカタログの一意制約違反で落ち得る。覚えるとそのインスタンスの全ジョブが寿命まで 500 になる
+  migratedPromise ??= migrate().then(
+    () => undefined,
+    (e: unknown) => {
+      migratedPromise = undefined;
+      throw e;
+    },
+  );
   return migratedPromise;
 }

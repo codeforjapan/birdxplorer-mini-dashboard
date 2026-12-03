@@ -152,6 +152,39 @@ export async function recordRun(tenantId: string, run: JobRun): Promise<void> {
   `;
 }
 
+// ── 実行中の印（リース） ─────────────────────────────────────
+
+/**
+ * 事例×名前ごとの実行中の印を取る。取れたら解放用のトークン、他が持っていれば null。
+ *
+ * Neon の HTTP ドライバはセッションを持たず advisory lock が使えないため、1文の upsert で
+ * 「期限切れのときだけ上書き」する。異常終了で解放されなくても ttlMs で自然に切れる。
+ */
+export async function acquireLease(
+  tenantId: string,
+  name: string,
+  ttlMs: number,
+  now: number = Date.now(),
+): Promise<string | null> {
+  const token = crypto.randomUUID();
+  const rows = await sql()`
+    insert into app_state (tenant_id, key, value)
+    values (${tenantId}, ${`lease:${name}`}, ${JSON.stringify({ token, until: now + ttlMs })}::jsonb)
+    on conflict (tenant_id, key) do update set value = excluded.value, updated_at = now()
+    where (app_state.value->>'until')::bigint <= ${now}
+    returning key
+  `;
+  return rows.length > 0 ? token : null;
+}
+
+/** 自分が取った印だけを消す（期限切れ後に他が取り直した印は消さない）。 */
+export async function releaseLease(tenantId: string, name: string, token: string): Promise<void> {
+  await sql()`
+    delete from app_state
+    where tenant_id = ${tenantId} and key = ${`lease:${name}`} and value->>'token' = ${token}
+  `;
+}
+
 export async function getRun(tenantId: string, job: JobName): Promise<JobRun | null> {
   const rows = await sql()`
     select job, started_at, finished_at, ok, stats, error

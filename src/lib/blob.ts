@@ -146,6 +146,12 @@ export async function writeText(
   return url;
 }
 
+/** 無ければ何もしない。 */
+export async function deleteBlob(pathname: string): Promise<void> {
+  const url = await resolveUrl(pathname);
+  if (url) await del(url, { token: token() });
+}
+
 /** 日次ダイジェストの一覧（新しい順の "YYYY-MM-DD"）。アーカイブリンクの生成に使う。 */
 export async function listDailyReports(slug: string): Promise<string[]> {
   // 接頭辞は tenantPaths 経由で作る（slug の検証を通し、他の事例の日次レポートを拾わない）

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readTextStrict, TENANT_INDEX_PATH, tenantPaths, writeJson } from "../blob";
+import { deleteBlob, readTextStrict, TENANT_INDEX_PATH, tenantPaths, writeJson } from "../blob";
 import { isValidHostLabel } from "./slug";
 import { listTenants } from "./repo";
 import { resolveTenantConfig, toPublicConfig } from "./resolve";
@@ -63,10 +63,11 @@ const publicConfigSchema: z.ZodType<PublicTenantConfig> = z.object({
   hasSearchlight: z.boolean(),
 });
 
-function toIndexEntry(rec: TenantRecord): TenantIndexEntry {
+// 下書きは URL 用ラベルを載せない（未発表の事例名が分かるため）。読み出し側は slug で補う
+function toIndexEntry(rec: TenantRecord): Omit<TenantIndexEntry, "hostLabel"> & { hostLabel?: string } {
   return {
     slug: rec.slug,
-    hostLabel: rec.settings.hostLabel,
+    ...(rec.status === "draft" ? {} : { hostLabel: rec.settings.hostLabel }),
     status: rec.status,
     monitorStartAt: rec.settings.monitorStartAt,
     monitorEndDate: rec.settings.monitorEndDate,
@@ -80,7 +81,10 @@ function toIndexEntry(rec: TenantRecord): TenantIndexEntry {
  * index を差分更新しないのは、DB の一覧と食い違ったまま残る経路を作らないため。
  */
 export async function publishTenant(rec: TenantRecord): Promise<void> {
-  await writeJson(tenantPaths(rec.slug).config, toPublicConfig(resolveTenantConfig(rec)));
+  // Blob は URL を知っていれば誰でも読めるので、下書きの題名・説明・期間は書かない（公開中から戻したら消す）
+  const configPath = tenantPaths(rec.slug).config;
+  if (rec.status === "draft") await deleteBlob(configPath);
+  else await writeJson(configPath, toPublicConfig(resolveTenantConfig(rec)));
   const all = await listTenants();
   await writeJson(TENANT_INDEX_PATH, all.map(toIndexEntry), { maxAgeSeconds: INDEX_MAX_AGE });
 }
@@ -97,16 +101,17 @@ export async function readTenantIndex(): Promise<TenantIndexEntry[]> {
 }
 
 /**
- * 公開ページ用。ホスト名ラベルから slug を引く。index の CDN キャッシュと同じ60秒で再検証する
- * （ラベルを変えてから新しい URL が開くまでの遅れをそれ以上に延ばさないため）。
+ * 公開ページ用。ホスト名ラベルから slug を引く。再検証はページと同じ600秒にする。fetch に短い間隔を
+ * 付けるとページ全体の再生成がその間隔に縮み、そのたびに Blob の list が走る。ラベルの変更は、
+ * 管理画面の保存が公開ページのキャッシュを消すので（admin/actions.ts）この間隔を待たない。
  * ラベルが無ければ null（404）。slug では探さない（あるラベルが別の事例の slug と同じとき取り違えるため）。
  * 読み取り失敗・破損は readPublicConfig と同じ理由で例外にする。
  */
 export async function findSlugByHostLabel(label: string): Promise<string | null> {
   if (!isValidHostLabel(label)) return null;
-  const text = await readTextStrict(TENANT_INDEX_PATH, { revalidate: INDEX_MAX_AGE });
+  const text = await readTextStrict(TENANT_INDEX_PATH, { revalidate: 600 });
   if (text === null) return null;
-  const entry = indexSchema.parse(JSON.parse(text)).find((e) => e.hostLabel === label);
+  const entry = indexSchema.parse(JSON.parse(text)).find((e) => e.status !== "draft" && e.hostLabel === label);
   return entry?.slug ?? null;
 }
 

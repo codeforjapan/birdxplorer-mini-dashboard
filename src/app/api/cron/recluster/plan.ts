@@ -6,7 +6,11 @@ import type { JobRun } from "@/lib/types";
  * 統合が連鎖して雪だるま式に膨らむ（2026-10-30 熊本再現試験で 124 本が1本に吸収された）。
  */
 export function isBackfilling(lastIngest: JobRun | null): boolean {
-  return (lastIngest?.stats.deferred ?? 0) > 0;
+  if (lastIngest === null) return false;
+  // 失敗した回の stats は空で、繰り越しの有無が分からない。遡りの途中で失敗したときに統合を始めないよう
+  // 遡り中とみなす（失敗が続く間は新しいノートも増えないので、統合を止めても失うものは無い）
+  if (!lastIngest.ok) return true;
+  return (lastIngest.stats.deferred ?? 0) > 0;
 }
 
 /**
