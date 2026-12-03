@@ -296,7 +296,7 @@ Blob store は **public アクセス**で作成する必要がある。アクセ
 | `reports/daily/YYYY-MM-DD.md` | 日次ダイジェスト（**イミュータブル**） | 日次 |
 | `reports/cumulative.md` | 累積レポート（上書き） | 日次 |
 
-**v2 のレイアウト**: 上表のパスはすべて `tenants/{slug}/` 配下に置く（`tenants/{slug}/data/notes.json`、`tenants/{slug}/reports/daily/…` など。`data/cross-posts.json` も同様）。事例ごとの公開設定は `tenants/{slug}/config.json`（秘密・内部値を含めない）、事例一覧は `tenants/index.json`（`publishTenant` が全事例から作り直す）。Blob は URL を知れば誰でも読めるので、`draft` の事例は `config.json` を書かず（公開中から戻したら消す）、`index.json` にもホスト名ラベルを載せない（slug・状態・監視期間・Searchlight の有無と停止済みかだけ。dispatch が Searchlight の停止判断に使う）。slug は Blob のパスに、ホスト名ラベルはサブドメインに埋め込まれるため、どちらも `src/lib/tenant/slug.ts` の規則で検証する。
+**v2 のレイアウト**: 上表のパスはすべて `tenants/{slug}/` 配下に置く（`tenants/{slug}/data/notes.json`、`tenants/{slug}/reports/daily/…` など。`data/cross-posts.json` も同様）。事例ごとの公開設定は `tenants/{slug}/config.json`（秘密・内部値を含めない）、事例一覧は `tenants/index.json`（`publishTenant` が全事例から作り直す）。Blob は URL を知れば誰でも読めるので、`draft` の事例は `config.json` を書かず（公開中から戻したら消す。消すのは設定だけで、公開中に書いた `data/*`・`reports/*` は残る）、`index.json` にもホスト名ラベルを載せない（slug・状態・監視期間・Searchlight の有無と停止済みかだけ。dispatch が Searchlight の停止判断に使う）。slug は Blob のパスに、ホスト名ラベルはサブドメインに埋め込まれるため、どちらも `src/lib/tenant/slug.ts` の規則で検証する。
 
 **サーバ側で Blob を読み戻す例外は2つだけ**: 日次レポート cron（累積レポートへの継ぎ足し。`src/app/api/cron/report/route.ts`）と、dispatch が使う `tenants/index.json`。後者は監視中でない事例のために DB を起こさないための選択で、常に最新が要るので ISR キャッシュを通さず読み、無い・読めない・壊れているときは例外にする（空として扱うと全事例の cron が黙って止まる）。最初の事例を作るまでは無いので dispatch は 500 になる。公開ページも `tenants/index.json` をホスト名ラベル → slug の対応表として読むが、これは `config.json` と同じく公開スナップショットの読み手であり（ISR で600秒ごとに再検証）、書き込み側の読み戻しではない。
 
