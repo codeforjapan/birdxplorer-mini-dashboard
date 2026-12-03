@@ -2,15 +2,6 @@
 
 1つのデプロイで複数の事例（災害・選挙など）を動かす。設計は `docs/superpowers/specs/2026-10-23-multi-tenant-dashboard-design.md`、仕様は `docs/spec.md`（v2 の改訂）。
 
-## 0. 先に必須: 熊本プロジェクトの Git 連携を外す
-
-**このブランチを `main` にマージする前に**、Vercel の既存プロジェクト `kumamoto-earthquake-dashboard` の Git 連携を外すこと（ユーザーが行う）。
-
-- このプロジェクトは本リポジトリの `main` に紐づいており、`main` へのマージで熊本の本番 URL が自動でテナント化後のコードに置き換わる
-- テナント化後のコードは新しい（空の）DB 専用で、既存の熊本 DB（`tenant_id` なし）には動かない。マージ前に外さないと熊本の本番が壊れる
-- 手順: Vercel ダッシュボード → `kumamoto-earthquake-dashboard` → Settings → Git → **Disconnect**。外した後もプロジェクトと既存デプロイはそのまま残る
-- 沖縄版は別リポジトリ（`okinawa-election-dashboard`）なので影響しない
-
 ## 1. テナント化アプリ用の Vercel プロジェクトを作る（初回のみ）
 
 既存の熊本・沖縄プロジェクトには手を加えず、**新規**に作る。
@@ -33,7 +24,7 @@
    | `SEARCHLIGHT_BASE_URL` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_COMPANY_ID` | 任意。未設定なら Searchlight 連携は無効 |
    | `ADMIN_EMAILS` / `ADMIN_ORIGIN` / `AUTH_SECRET` / `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 管理画面用。値の用意は §1.5 |
 
-   `CRON_SELF_ORIGIN` を本番ドメインにする理由: Deployment Protection が `all_except_custom_domains` のため、デプロイ固有 URL（`*.vercel.app`）への自己呼び出しは SSO で弾かれる。dispatch は事例ごとの作業ルートをこの origin 経由で呼ぶ。
+   `CRON_SELF_ORIGIN` を本番ドメインにする理由: デプロイ固有 URL（`*.vercel.app`）は Deployment Protection で保護されていて、そこへの自己呼び出しは弾かれる。dispatch は事例ごとの作業ルートをこの origin 経由で呼ぶ。
 5. **ドメイン**: 親ドメインを用意する（§3。初回のみ）。`CRON_SELF_ORIGIN` には事例ではない共通ホストを使う
 6. デプロイする。DB のスキーマは、cron 実行時と `tenant-upsert` 実行時の `migrate()` で作られる（`schema_migrations` に記録され1回だけ流れる）
 7. **最初の事例を §2 で作るまで、dispatch は毎回 500 になる**。`tenants/index.json` は `tenant-upsert` が初めて書くもので、無い状態を「事例0件」とは扱わない（読めないのを空と扱うと、障害時に全事例の cron が黙って止まるため）。draft の事例を1件作れば止まる
@@ -42,7 +33,7 @@
 
 事例の作成・編集・状態の切り替えを行う画面（`/admin`）は Google ログインで守る。環境変数を入れて再デプロイするまで、管理画面はエラーページになる（公開サイトと cron には影響しない）。
 
-1. **ログイン先を決める**: `ADMIN_ORIGIN` は管理画面にログインできる**唯一の origin**（例 `https://admin.cninfo.code4japan.org`。末尾スラッシュなし）。`admin` は事例の URL に使えない予約語なので、親ドメインのワイルドカードのまま DNS を足さずに使える。このホストのトップ（`/`）は `/admin` へ転送する。他のホスト（事例のサブドメインなど）で `/admin` を開くと `${ADMIN_ORIGIN}/admin` へ飛ばされる。サブドメインごとに OAuth のリダイレクト URI を登録しなくて済むようにするため
+1. **ログイン先を決める**: `ADMIN_ORIGIN` は管理画面にログインできる**唯一の origin**（例 `https://admin.<親ドメイン>`。末尾スラッシュなし）。`admin` は事例の URL に使えない予約語なので、親ドメインのワイルドカードのまま DNS を足さずに使える。このホストのトップ（`/`）は `/admin` へ転送する。他のホスト（事例のサブドメインなど）で `/admin` を開くと `${ADMIN_ORIGIN}/admin` へ飛ばされる。サブドメインごとに OAuth のリダイレクト URI を登録しなくて済むようにするため
 2. **Google の OAuth クライアントを作る**: Google Cloud Console → API とサービス → 認証情報 → OAuth クライアント ID → アプリケーションの種類は**ウェブアプリケーション**。**承認済みのリダイレクト URI** に `{ADMIN_ORIGIN}/api/auth/callback/google` を登録する（`ADMIN_ORIGIN` と一字一句そろえる）。OAuth 同意画面が未設定なら先に設定する。発行された「クライアント ID」と「クライアント シークレット」を控える
 3. **環境変数を Vercel に入れる**（Production / Preview 両方）:
 
@@ -153,16 +144,14 @@ example の `kumamoto-example` / `okinawa-example` は雛形で、既存の熊�
 
 DNS を Vercel に移さずに済む方式（Vercel の「Use wildcard domains with an external DNS provider」）を使う。Vercel はワイルドカード証明書の発行に DNS での確認が要るため、`_acme-challenge` だけを Vercel に委任する。
 
-試験環境の実例（2026-10-30）: 親ドメイン `cninfo.code4japan.org`。`code4japan.org` は別アカウントの Route53、`cninfo` のゾーンは birdxplorer アカウントの Route53（`Z03682931381VIRHELQTH`）。
-
 1. **親ドメインのゾーンを作る**（例 Route53）: `aws route53 create-hosted-zone --name <親ドメイン> --caller-reference <一意な文字列>`。返ってきた4つのネームサーバーを控える
-2. **上位のゾーンから委任する**: 上位（例 `code4japan.org`）のゾーンに、`<親ドメイン>` の **NS** レコードとして手順1の4つを登録する。上位のゾーンを管理している人に依頼する。`dig NS <親ドメイン> @8.8.8.8` で4つが返れば反映済み
+2. **上位のゾーンから委任する**: 上位のゾーンに、`<親ドメイン>` の **NS** レコードとして手順1の4つを登録する。上位のゾーンを管理している人に依頼する。`dig NS <親ドメイン> @8.8.8.8` で4つが返れば反映済み
 3. **Vercel にワイルドカードを追加する**: プロジェクト → Settings → Domains → `*.<親ドメイン>`。上位ドメインがすでにチームで所有確認済みなら追加の TXT は要らない。未確認なら Vercel の指示どおり `_vercel.<上位ドメイン>` に TXT を足す
 4. **親ドメインのゾーンにレコードを2つ入れる**:
 
    | 名前 | 種類 | 値 |
    |---|---|---|
-   | `*.<親ドメイン>` | CNAME | Vercel の Domains 画面（または `GET /v6/domains/*.<親ドメイン>/config` の `recommendedCNAME` の1位）に出るプロジェクト固有の値（例 `2d6fbc5533e5eb58.vercel-dns-016.com`） |
+   | `*.<親ドメイン>` | CNAME | Vercel の Domains 画面（または `GET /v6/domains/*.<親ドメイン>/config` の `recommendedCNAME` の1位）に出るプロジェクト固有の値 |
    | `_acme-challenge.<親ドメイン>` | NS | `ns1.vercel-dns.com` と `ns2.vercel-dns.com` |
 
    `_acme-challenge` の NS は証明書の自動更新に使うので消さない
