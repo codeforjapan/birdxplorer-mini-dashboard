@@ -31,8 +31,8 @@ const cronSchema = z.object({
   CRON_SECRET: z.string().min(1),
   /**
    * 振り分け役が作業ルートを呼ぶ先（本番ドメイン）。req.url から取らないのは、
-   * Deployment Protection が all_except_custom_domains だとデプロイ固有 URL への
-   * 自己呼び出しが SSO で弾かれるため。
+   * デプロイ固有 URL は Deployment Protection で保護されていて、そこへの
+   * 自己呼び出しが弾かれるため。
    */
   CRON_SELF_ORIGIN: z.url().transform((v) => v.replace(/\/+$/, "")),
 });
@@ -86,7 +86,7 @@ export function cronSelfOrigin(): string {
 /**
  * ホスト名から事例を引く規則の元。検証・正規化は tenant/host.ts の parseHostRules が行い、
  * 壊れた値でも例外にしない（proxy で全ページが落ちるのを避けるため）。
- * - TENANT_PARENT_DOMAIN: 事例をサブドメインに持つ親ドメイン（例 dashboards.code4japan.org）
+ * - TENANT_PARENT_DOMAIN: 事例をサブドメインに持つ親ドメイン（例 dashboards.example.org）
  * - TENANT_HOST_ALIASES: JSON {"host":"hostLabel"}。旧 .vercel.app やローカル開発用
  */
 export function tenantHostEnv(): { TENANT_PARENT_DOMAIN?: string; TENANT_HOST_ALIASES?: string } {

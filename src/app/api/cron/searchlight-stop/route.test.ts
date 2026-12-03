@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   puts: [] as string[],
   markSearchlightStopped: vi.fn(),
   publishTenant: vi.fn(),
+  getTenant: vi.fn(),
   hasConfig: true,
   body: null as TenantJobBody | null,
 }));
@@ -32,7 +33,10 @@ vi.mock("@/lib/searchlight-http", () => ({
     requestCount: 1,
   }),
 }));
-vi.mock("@/lib/tenant/repo", () => ({ markSearchlightStopped: mocks.markSearchlightStopped }));
+vi.mock("@/lib/tenant/repo", () => ({
+  markSearchlightStopped: mocks.markSearchlightStopped,
+  getTenant: mocks.getTenant,
+}));
 vi.mock("@/lib/tenant/publish", () => ({ publishTenant: mocks.publishTenant }));
 
 import { GET } from "./route";
@@ -88,15 +92,26 @@ describe("searchlight-stop", () => {
     mocks.puts.length = 0;
     mocks.markSearchlightStopped.mockReset();
     mocks.publishTenant.mockReset();
+    mocks.getTenant.mockReset();
+    mocks.getTenant.mockResolvedValue(null);
     mocks.hasConfig = true;
   });
 
-  it("有効なトピックを止めて停止済みと記録する", async () => {
+  it("有効なトピックを止めて停止済みと記録し、読み直した最新の事例を公開する", async () => {
     mocks.topics = [topic("t1", true), topic("t2", true)];
+    const latest = { ...rec, settings: { ...settings, siteTitle: "停止中に保存された題名" }, searchlightStoppedAt: 5 };
+    mocks.getTenant.mockResolvedValue(latest);
     expect(await run()).toMatchObject({ topicsDisabled: 1 });
     expect(mocks.puts).toEqual(["/companies/co1/topics/t2"]);
     expect(mocks.markSearchlightStopped).toHaveBeenCalledOnce();
-    expect(mocks.publishTenant).toHaveBeenCalledOnce();
+    expect(mocks.publishTenant).toHaveBeenCalledExactlyOnceWith(latest);
+  });
+
+  it("停止の間に事例が消えていれば公開し直さない", async () => {
+    mocks.topics = [topic("t2", true)];
+    await run();
+    expect(mocks.markSearchlightStopped).toHaveBeenCalledOnce();
+    expect(mocks.publishTenant).not.toHaveBeenCalled();
   });
 
   it("既に止まっているトピックも停止済みと記録する（冪等）", async () => {

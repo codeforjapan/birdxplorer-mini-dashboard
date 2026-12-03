@@ -117,6 +117,10 @@ async function saveAndPublish(input: TenantInput, expectedUpdatedAt: number | nu
   const { record } = saved;
   try {
     await publishTenant(record);
+    // 公開ページの ISR はラベル（/t/{label}）単位なので、ラベルの変更・使い回しや状態の変更で前の事例の
+    // ページが残る。期限切れ後も最初の1回は古いページを返すため、待つだけでは消えない。
+    // どのラベルが変わったかを追わず全事例分を消す（保存はまれで、再生成は次の訪問時に1回ずつ）
+    revalidatePath("/t/[label]", "layout");
     return { ok: true, slug: record.slug, updatedAt: record.updatedAt };
   } catch (e) {
     console.error(`[admin] 公開に失敗しました: ${input.slug}`, e);

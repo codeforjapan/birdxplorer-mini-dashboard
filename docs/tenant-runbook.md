@@ -2,15 +2,6 @@
 
 1つのデプロイで複数の事例（災害・選挙など）を動かす。設計は `docs/superpowers/specs/2026-10-23-multi-tenant-dashboard-design.md`、仕様は `docs/spec.md`（v2 の改訂）。
 
-## 0. 先に必須: 熊本プロジェクトの Git 連携を外す
-
-**このブランチを `main` にマージする前に**、Vercel の既存プロジェクト `kumamoto-earthquake-dashboard` の Git 連携を外すこと（ユーザーが行う）。
-
-- このプロジェクトは本リポジトリの `main` に紐づいており、`main` へのマージで熊本の本番 URL が自動でテナント化後のコードに置き換わる
-- テナント化後のコードは新しい（空の）DB 専用で、既存の熊本 DB（`tenant_id` なし）には動かない。マージ前に外さないと熊本の本番が壊れる
-- 手順: Vercel ダッシュボード → `kumamoto-earthquake-dashboard` → Settings → Git → **Disconnect**。外した後もプロジェクトと既存デプロイはそのまま残る
-- 沖縄版は別リポジトリ（`okinawa-election-dashboard`）なので影響しない
-
 ## 1. テナント化アプリ用の Vercel プロジェクトを作る（初回のみ）
 
 既存の熊本・沖縄プロジェクトには手を加えず、**新規**に作る。
@@ -33,7 +24,7 @@
    | `SEARCHLIGHT_BASE_URL` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_COMPANY_ID` | 任意。未設定なら Searchlight 連携は無効 |
    | `ADMIN_EMAILS` / `ADMIN_ORIGIN` / `AUTH_SECRET` / `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 管理画面用。値の用意は §1.5 |
 
-   `CRON_SELF_ORIGIN` を本番ドメインにする理由: Deployment Protection が `all_except_custom_domains` のため、デプロイ固有 URL（`*.vercel.app`）への自己呼び出しは SSO で弾かれる。dispatch は事例ごとの作業ルートをこの origin 経由で呼ぶ。
+   `CRON_SELF_ORIGIN` を本番ドメインにする理由: デプロイ固有 URL（`*.vercel.app`）は Deployment Protection で保護されていて、そこへの自己呼び出しは弾かれる。dispatch は事例ごとの作業ルートをこの origin 経由で呼ぶ。
 5. **ドメイン**: 親ドメインを用意する（§3。初回のみ）。`CRON_SELF_ORIGIN` には事例ではない共通ホストを使う
 6. デプロイする。DB のスキーマは、cron 実行時と `tenant-upsert` 実行時の `migrate()` で作られる（`schema_migrations` に記録され1回だけ流れる）
 7. **最初の事例を §2 で作るまで、dispatch は毎回 500 になる**。`tenants/index.json` は `tenant-upsert` が初めて書くもので、無い状態を「事例0件」とは扱わない（読めないのを空と扱うと、障害時に全事例の cron が黙って止まるため）。draft の事例を1件作れば止まる
@@ -42,7 +33,7 @@
 
 事例の作成・編集・状態の切り替えを行う画面（`/admin`）は Google ログインで守る。環境変数を入れて再デプロイするまで、管理画面はエラーページになる（公開サイトと cron には影響しない）。
 
-1. **ログイン先を決める**: `ADMIN_ORIGIN` は管理画面にログインできる**唯一の origin**（例 `https://admin.cninfo.code4japan.org`。末尾スラッシュなし）。`admin` は事例の URL に使えない予約語なので、親ドメインのワイルドカードのまま DNS を足さずに使える。このホストのトップ（`/`）は `/admin` へ転送する。他のホスト（事例のサブドメインなど）で `/admin` を開くと `${ADMIN_ORIGIN}/admin` へ飛ばされる。サブドメインごとに OAuth のリダイレクト URI を登録しなくて済むようにするため
+1. **ログイン先を決める**: `ADMIN_ORIGIN` は管理画面にログインできる**唯一の origin**（例 `https://admin.<親ドメイン>`。末尾スラッシュなし）。`admin` は事例の URL に使えない予約語なので、親ドメインのワイルドカードのまま DNS を足さずに使える。このホストのトップ（`/`）は `/admin` へ転送する。他のホスト（事例のサブドメインなど）で `/admin` を開くと `${ADMIN_ORIGIN}/admin` へ飛ばされる。サブドメインごとに OAuth のリダイレクト URI を登録しなくて済むようにするため
 2. **Google の OAuth クライアントを作る**: Google Cloud Console → API とサービス → 認証情報 → OAuth クライアント ID → アプリケーションの種類は**ウェブアプリケーション**。**承認済みのリダイレクト URI** に `{ADMIN_ORIGIN}/api/auth/callback/google` を登録する（`ADMIN_ORIGIN` と一字一句そろえる）。OAuth 同意画面が未設定なら先に設定する。発行された「クライアント ID」と「クライアント シークレット」を控える
 3. **環境変数を Vercel に入れる**（Production / Preview 両方）:
 
@@ -67,14 +58,14 @@
 1. `{ADMIN_ORIGIN}/admin` にログインし、`/admin/new`（事例を新規作成）のウィザードを進める。型（`disaster` / `election`）・名称・監視期間・検索キーワード・基準時刻・一次情報リンクなどを入れる。入力の検証はスクリプトと同じ（§2.2 の項目の規則がそのまま効く）
 2. 保存すると**必ず `draft`**（収集しない・公開ページも 404）で作られる。識別子（slug）は保存時に英小文字と数字10文字で採番し、作成後は変わらない。URL に使うのは入力した「URL（サブドメイン）」で、こちらは後から変えられる（§2.3）
 3. **ドメインの作業は不要**: `https://{URL}.<親ドメイン>/` は §3 のワイルドカードでそのまま引ける
-4. **表示を確認する**: §2.2 手順4 と同じ。`draft` のうちは手元の `?mock=1` で見た目を確かめられる
-5. `/admin/{slug}` の状態スイッチで `active` にする（確認ダイアログが出る）。次の dispatch から収集が始まる
+4. **表示を確認する**: §2.2 手順4 と同じ。`draft` のうちは手元の `?mock=1` でモックの見た目だけ確かめられる（題名などは仮の値）
+5. `/admin/{slug}` の状態スイッチで `active` にする（確認ダイアログが出る）。**公開ページは切り替えから1分ほど待ってから開く**（`index.json` が Blob の CDN に最大60秒残り、その間に開くと「まだ下書き」の古い一覧で 404 になり、それが最大10分残る。§2.3 と同じ理由）。次の dispatch から収集が始まる
 
 編集も `/admin/{slug}` の1画面で行う。
 
 - 識別子（slug）と Searchlight の topic は**表示のみ**。変えられない（topic はスクリプトで変える。§2.2・§4）
 - 状態（`draft` / `active` / `ended`）は状態スイッチだけで変える。6通りの切り替えがすべてでき、そのつど確認ダイアログが出る
-- **設定を変えても、すでに分類済みのノートは再分類されない**。分類の基準（`overrides`・キーワードなど）を変えて既存ノートにも効かせたいときは、従来どおり `/api/admin/reclassify`（`CRON_SECRET` 付き）を実行する
+- **設定を変えても、すでに分類済みのノートは再分類されない**。分類の基準（`overrides` の分類項目のうち関連性判定・クラスタ割当が使うもの・関連性の方式・しきい値）を変えると事例の分類版が変わるので、既存ノートにも効かせたいときは `/api/admin/reclassify`（`CRON_SECRET` 付き）を実行する。reclassify は ingest と実行中の印を共有するので、続けて叩く間は ingest が `classify-running` で skip され新着が止まる。ingest の最中に叩くと 200 で `{ skipped: "classify-running" }`（stats なし）が返るので、ループで叩くときはこれを見て待つ。版が変わらない変更（`llmContextPhrase*` などの文言、recluster だけが使う `overMergeCounterExample`・`clusterNaming*ExampleSingle`）は reclassify の対象を作らない。キーワードの変更は以後の取得範囲だけを変える
 - 同時編集は後勝ちにならない。開いてから他の人が保存していると「ほかの人が更新しました」と出て保存されない。開き直して最新の内容に直してから保存する
 - 保存は DB への反映のあと Blob へ公開設定を書き出す。Blob の書き出しに失敗したときは画面にそう出る。もう一度保存すれば書き出しをやり直す（DB の反映は冪等）
 - 画面が「この事例は読めない」と報告する行（旧仕様で入った行など）は、画面では直せない。スクリプトで直す（§4 末尾）。**読めない行が1つでもあると、他の事例を保存・状態切り替えしても公開側（`index.json`）に反映されない**（一覧の作り直しが失敗するため。再保存では直らない）。一覧の上と保存時のメッセージに該当 slug が出る
@@ -84,9 +75,11 @@
 
 編集画面の「URL（サブドメイン）」を変えて保存する。データ（DB・Blob）は識別子の下にあるので何も動かない。
 
-- **古い URL は転送しない**。共有済みのリンクは 404 になる。公開ページは10分ごとに作り直すので、古い URL は最大10分ほど表示され続けてから 404 になる。新しい URL は index.json の反映（最大60秒）後に開ける
-- 空いた URL は別の事例で使える（例: 今年の事例の URL を `okinawa-2026` に変え、来年の事例を `okinawa` で作る）。使用中の URL は保存時に弾かれる。ただし公開ページのキャッシュ（トップ10分・日次レポート1時間）は URL ごとなので、空けた直後に別の事例で使うと、しばらく前の事例のページが出ることがある。使い回すのは少なくとも1時間あけてから
-- `TENANT_HOST_ALIASES` の値もホスト名ラベルなので、別名を使っている事例の URL を変えたら環境変数も直す
+- **古い URL は転送しない**。共有済みのリンクは 404 になる
+- 画面で保存すると、全事例の公開ページのキャッシュを消す（公開ページのキャッシュは URL 単位で、期限が切れても最初の1回は古いページを返すため、待つだけでは消えない）。ただし `index.json` は Blob の CDN に最大60秒残るので、保存から1分ほどの間に開かれると古い対応のページが作られ、次の作り直し（10分）まで残ることがある。古い URL が 404 になる・新しい URL が開くまでは最大で約11分みておく
+- 空いた URL は別の事例で使える（例: 今年の事例の URL を `okinawa-2026` に変え、来年の事例を `okinawa` で作る）。使用中の URL は保存時に弾かれる。上の理由で、空けてから別の事例で使うまでは少なくとも15分あける
+- **スクリプト（§2.2）で URL や状態を変えたときは公開ページのキャッシュを消さない**。古い対応のページが、次にそのページが開かれて作り直されるまで残る。変えた後に画面で何か1つ保存し直すと消える
+- `TENANT_HOST_ALIASES` の値もホスト名ラベルなので、別名を使っている事例の URL を変えたら環境変数も直す。直さないと別名のホストは 404 になり、空いたラベルを別の事例が使うとその事例を表示する（画面では警告しない）
 
 ### 2.2 スクリプトで立ち上げる（予備・topic の変更用）
 
@@ -94,7 +87,7 @@
 
 1. **JSON を書く**: `tenants/examples/disaster.example.json`（災害）または `election.example.json`（選挙）をコピーして編集する。形は `Omit<TenantRecord, "updatedAt" | "searchlightStoppedAt">`
    - `slug`: **新しく作るときはトップと `settings` の両方から消す**（スクリプトが採番する）。書くと既存の事例の更新になり、無い slug は拒否する。DB の `tenant_id` と Blob のパスに入る
-   - `settings.hostLabel`: URL のサブドメイン。小文字英数とハイフン、1〜42文字、`www` 以外。他の事例と重ならないこと
+   - `settings.hostLabel`: URL のサブドメイン。小文字英数とハイフン、1〜42文字、`www`・`admin` 以外。他の事例と重ならないこと
    - `type`: `disaster` / `election`。分類プロンプトと関連性判定の既定値が型で決まる
    - `status`: `draft`（作業中・収集しない・公開ページも 404）/ `active` / `ended`
    - `settings.monitorStartAt`: epoch ms。`monitorEndDate`: `YYYY-MM-DD`（JST）。この日いっぱいが監視中で、翌日 00:00 JST から終了。開始日（JST）より前の日付は弾く
@@ -134,12 +127,14 @@
    pnpm exec tsx --env-file=.env.local scripts/tenant-upsert.ts tenants/examples/disaster.example.json
    ```
 
-   検証 → `migrate()` → `tenants` に upsert → Blob の `tenants/{slug}/config.json` と `tenants/index.json` を更新、の順。作成したときは採番した slug が出るので、以後の更新は JSON にその slug を書いて流し直す。
+   検証 → `migrate()` → `tenants` に upsert → Blob の `tenants/{slug}/config.json`（`draft` なら書かずに消す。他の下書きの残りも消す）と `tenants/index.json` を更新、の順。作成したときは採番した slug が出るので、以後の更新は JSON にその slug を書いて流し直す。
    Blob の更新で失敗すると「DB には反映済み・Blob は未反映」と出て終了コード 1 になる。同じコマンドをそのまま流し直せばよい（upsert も書き出しも冪等）。
 3. **ドメインの作業は不要**: `https://{URL}.<親ドメイン>/` は §3 のワイルドカードでそのまま引ける
-4. **表示を確認する**: `https://{URL}.<親ドメイン>/` を開く。登録の無いホストと `draft` の事例は 404 になる（作業中の事例を公開しないため）。`draft` のうちは手元の `pnpm dev` で `?mock=1` を付ければ、その事例の設定とモックデータで見た目を確認できる。`status` を `active` にすると、次の dispatch から収集が始まる（ingest は slug 順に5枠へ割り当てられ、最大10分で最初の実行が来る）
+4. **表示を確認する**: `https://{URL}.<親ドメイン>/` を開く。登録の無いホストと `draft` の事例は 404 になる（作業中の事例を公開しないため）。`draft` の設定（題名・説明など）は公開 Blob に書かない（Blob は URL を知れば誰でも読めるため）。手元の `pnpm dev` で `?mock=1` を付ければモックデータで見た目を確認できるが、題名などは仮の値になる。設定の中身は管理画面の編集画面で確かめる。`status` を `active` にすると、次の dispatch から収集が始まる（ingest は slug 順に5枠へ割り当てられ、最大10分で最初の実行が来る）
 
-   > **既知のリスク（ingest の枠ずれ）**: 枠は「監視中の事例を slug 順に並べたときの位置」で決まる。事例が監視を始める・終えると、それより後ろの事例の位置がずれて枠が変わり、その切り替わりの回に**同じ事例の ingest が約2分間隔で2回**走ることがある（1回の ingest が2分を超えると2本が重なる）。書き込みは upsert なので行は重複しないが、BirdXplorer API への重い検索と LLM 分類が一時的に二重に走り得る。事例の開始・終了はなるべく他事例の負荷が低い時間帯に行う
+   > **既知の挙動（ingest の枠ずれ）**: 枠は「監視中の事例を slug 順に並べたときの位置」で決まる。事例が監視を始める・終えると、それより後ろの事例の位置がずれて枠が変わり、その切り替わりの回に**同じ事例の ingest が約2分間隔で2回**呼ばれることがある。重なると同じクラスタIDを別々に採番して名前を上書きし合うので、ingest と reclassify は事例ごとの実行中の印（`app_state` の `lease:classify`）を共有し、取れなければ `classify-running` で skip する（reclassify を ingest の最中に叩いたときも同じ）。印は異常終了しても約5分半で切れる
+   >
+   > **遡り分類中は新着が遅れる**: 未分類は1回50件を古い順に分類するので、作成直後や長く止まった後は、遡りが終わるまで新しいノートが出ない（3,000件なら約10時間）。この間は recluster も止まる（直近の ingest が繰り越しているか失敗している間は統合しない）
 
 example の `kumamoto-example` / `okinawa-example` は雛形で、既存の熊本・沖縄の移行ではない。`searchlightTopicId` は `null`。
 
@@ -149,16 +144,14 @@ example の `kumamoto-example` / `okinawa-example` は雛形で、既存の熊�
 
 DNS を Vercel に移さずに済む方式（Vercel の「Use wildcard domains with an external DNS provider」）を使う。Vercel はワイルドカード証明書の発行に DNS での確認が要るため、`_acme-challenge` だけを Vercel に委任する。
 
-試験環境の実例（2026-10-30）: 親ドメイン `cninfo.code4japan.org`。`code4japan.org` は別アカウントの Route53、`cninfo` のゾーンは birdxplorer アカウントの Route53（`Z03682931381VIRHELQTH`）。
-
 1. **親ドメインのゾーンを作る**（例 Route53）: `aws route53 create-hosted-zone --name <親ドメイン> --caller-reference <一意な文字列>`。返ってきた4つのネームサーバーを控える
-2. **上位のゾーンから委任する**: 上位（例 `code4japan.org`）のゾーンに、`<親ドメイン>` の **NS** レコードとして手順1の4つを登録する。上位のゾーンを管理している人に依頼する。`dig NS <親ドメイン> @8.8.8.8` で4つが返れば反映済み
+2. **上位のゾーンから委任する**: 上位のゾーンに、`<親ドメイン>` の **NS** レコードとして手順1の4つを登録する。上位のゾーンを管理している人に依頼する。`dig NS <親ドメイン> @8.8.8.8` で4つが返れば反映済み
 3. **Vercel にワイルドカードを追加する**: プロジェクト → Settings → Domains → `*.<親ドメイン>`。上位ドメインがすでにチームで所有確認済みなら追加の TXT は要らない。未確認なら Vercel の指示どおり `_vercel.<上位ドメイン>` に TXT を足す
 4. **親ドメインのゾーンにレコードを2つ入れる**:
 
    | 名前 | 種類 | 値 |
    |---|---|---|
-   | `*.<親ドメイン>` | CNAME | Vercel の Domains 画面（または `GET /v6/domains/*.<親ドメイン>/config` の `recommendedCNAME` の1位）に出るプロジェクト固有の値（例 `2d6fbc5533e5eb58.vercel-dns-016.com`） |
+   | `*.<親ドメイン>` | CNAME | Vercel の Domains 画面（または `GET /v6/domains/*.<親ドメイン>/config` の `recommendedCNAME` の1位）に出るプロジェクト固有の値 |
    | `_acme-challenge.<親ドメイン>` | NS | `ns1.vercel-dns.com` と `ns2.vercel-dns.com` |
 
    `_acme-challenge` の NS は証明書の自動更新に使うので消さない

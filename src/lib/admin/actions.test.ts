@@ -94,6 +94,7 @@ describe("createTenantAction", () => {
     expect(publishTenant).toHaveBeenCalledTimes(1);
     expect(revalidatePath).toHaveBeenCalledWith("/admin");
     expect(revalidatePath).toHaveBeenCalledWith(`/admin/${slug}`);
+    expect(revalidatePath).toHaveBeenCalledWith("/t/[label]", "layout");
   });
 
   it("slug は画面の値を使わず採番し、settings.slug と揃える", async () => {
@@ -140,6 +141,7 @@ describe("createTenantAction", () => {
     expect(r).toMatchObject({ ok: false, kind: "publish-failed", updatedAt: 200 });
     expect(r.ok === false && r.message).toContain("もう一度");
     expect(saveTenant).toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalledWith("/t/[label]", "layout");
   });
 
   it("読めない事例があって公開できないときは、その slug と tenant-upsert を示し再保存を勧めない", async () => {

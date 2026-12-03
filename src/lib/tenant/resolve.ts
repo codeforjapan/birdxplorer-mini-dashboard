@@ -19,22 +19,59 @@ function mergeTaxonomy(base: Taxonomy, override: Partial<Taxonomy> | undefined):
   return merged;
 }
 
+/** FNV-1a（32bit）。クライアントでも読まれるので node:crypto は使わない。衝突しても再分類が漏れるだけ */
+function shortHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+// recluster でしか使わない項目。変えても既存ノートの分類結果は変わらないので版に混ぜない
+const RECLUSTER_ONLY_TAXONOMY: ReadonlySet<keyof Taxonomy> = new Set([
+  "overMergeCounterExample",
+  "clusterNamingGoodExampleSingle",
+  "clusterNamingBadExampleSingle",
+]);
+
+/**
+ * 分類結果を左右する上書きを版に混ぜる。reclassify は版が現行と違うノートだけを選ぶので、
+ * 型の版のままだと事例の基準を変えても対象が0件になる。型の既定と同じ値なら型の版のまま
+ * （上書きの無い既存事例のノートを再分類対象にしない）。
+ */
+function classifierVersionOf(
+  preset: (typeof TENANT_PRESETS)[keyof typeof TENANT_PRESETS],
+  effective: Pick<TenantConfig, "taxonomy" | "relevanceMode" | "relevanceThreshold">,
+): string {
+  const key = (c: typeof effective) => {
+    const used = Object.entries(c.taxonomy).filter(([k]) => !RECLUSTER_ONLY_TAXONOMY.has(k as keyof Taxonomy));
+    return JSON.stringify([used, c.relevanceMode, c.relevanceMode === "score" ? c.relevanceThreshold : null]);
+  };
+  const current = key(effective);
+  return current === key(preset) ? preset.classifierVersion : `${preset.classifierVersion}+${shortHash(current)}`;
+}
+
 export function resolveTenantConfig(
   rec: Pick<TenantRecord, "slug" | "type" | "status" | "settings" | "overrides">,
 ): TenantConfig {
   const preset = TENANT_PRESETS[rec.type];
   const o = rec.overrides;
+  const classification = {
+    taxonomy: mergeTaxonomy(preset.taxonomy, o.taxonomy),
+    relevanceMode: o.relevanceMode ?? preset.relevanceMode,
+    relevanceThreshold: o.relevanceThreshold ?? preset.relevanceThreshold,
+  };
   return {
     ...rec.settings,
     // 事例の識別は行の slug を正とする（settings.slug との食い違いは repo が読み出し時に弾く）
     slug: rec.slug,
     type: rec.type,
     status: rec.status,
-    taxonomy: mergeTaxonomy(preset.taxonomy, o.taxonomy),
-    relevanceMode: o.relevanceMode ?? preset.relevanceMode,
-    relevanceThreshold: o.relevanceThreshold ?? preset.relevanceThreshold,
+    ...classification,
     binMinutes: o.binMinutes ?? preset.binMinutes,
-    classifierVersion: preset.classifierVersion,
+    classifierVersion: classifierVersionOf(preset, classification),
   };
 }
 

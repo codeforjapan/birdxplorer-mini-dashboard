@@ -21,7 +21,7 @@ const slugSchema = z
 const hostLabelSchema = z
   .string()
   .min(1, { error: "入力してください", abort: true })
-  .refine(isValidHostLabel, "英小文字・数字・ハイフン（先頭と末尾は英数字、42文字まで）で、www 以外にしてください");
+  .refine(isValidHostLabel, "英小文字・数字・ハイフン（先頭と末尾は英数字、42文字まで）で、www・admin 以外にしてください");
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
