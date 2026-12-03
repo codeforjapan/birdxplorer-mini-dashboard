@@ -1,9 +1,9 @@
 import { toNote, searchNotes } from "@/lib/birdxplorer";
-import { runTenantCronJob } from "@/lib/cron";
-import { acquireLease, drainRetryQueue, enqueueRetry, filterUnseen, releaseLease } from "@/lib/state";
+import { drainRetryQueue, enqueueRetry, filterUnseen } from "@/lib/state";
 import { UNCLASSIFIED_AT, publishSnapshot, readClusters, readNotes, upsertClusters, upsertNotes } from "@/lib/store";
 import type { TenantConfig } from "@/lib/tenant/types";
 import type { Note } from "@/lib/types";
+import { runWithClassifyLease } from "../_lib/classify-lease";
 import { ensureMigrated } from "../_lib/migrate-once";
 import { classifyBatch, pickOldestFirst, type Candidate } from "./classify";
 
@@ -40,8 +40,6 @@ const RETRY_DRAIN_LIMIT = 50;
 // 未実測のため「300s に収まる想定」で保守的に置いている。初回スパイク時の実行時間を job_runs で
 // 確認し、必要なら調整する。定常時は unseen が数件なので上限は効かない。
 const MAX_CLASSIFY_PER_RUN = 50;
-// maxDuration より長くする。異常終了で解放されなかった印は、次の枠（10分後）までに切れる
-const INGEST_LEASE_MS = (maxDuration + 30) * 1000;
 
 /**
  * Vercel cron は登録した path を **GET** で叩く（メソッドの指定はできない）。
@@ -49,26 +47,7 @@ const INGEST_LEASE_MS = (maxDuration + 30) * 1000;
  * POST は手動実行・デバッグ用に同じ処理へ割り当てておく。
  */
 export async function GET(req: Request): Promise<Response> {
-  let lease: string | null = null;
-  return runTenantCronJob(
-    "ingest",
-    req,
-    async (cfg) => {
-      try {
-        return await ingest(cfg);
-      } finally {
-        if (lease) {
-          await releaseLease(cfg.slug, "ingest", lease).catch((e) => console.error("[ingest] 印の解放に失敗", e));
-        }
-      }
-    },
-    // 同じ事例の ingest が重なると、同じ readClusters から同じクラスタIDを採番して名前を上書きし合う。
-    // dispatch の枠は事例の開始・終了でずれ、約2分間隔で2回走り得る（cron-dispatch.ts）
-    async (cfg) => {
-      lease = await acquireLease(cfg.slug, "ingest", INGEST_LEASE_MS);
-      return lease ? null : "ingest-running";
-    },
-  );
+  return runWithClassifyLease("ingest", req, maxDuration, ingest);
 }
 
 async function ingest(cfg: TenantConfig): Promise<Record<string, number>> {

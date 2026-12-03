@@ -205,19 +205,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("事例間のデータ分離（�
   });
 
   it("実行中の印は期限まで1つしか取れず、事例ごとに独立し、持ち主だけが解放できる", async () => {
-    const a = await state.acquireLease("iso-a", "ingest", 1_000, 10_000);
+    const a = await state.acquireLease("iso-a", "classify", 1_000, 10_000);
     expect(a).not.toBeNull();
-    expect(await state.acquireLease("iso-a", "ingest", 1_000, 10_500)).toBeNull();
-    expect(await state.acquireLease("iso-b", "ingest", 1_000, 10_500)).not.toBeNull();
+    expect(await state.acquireLease("iso-a", "classify", 1_000, 10_500)).toBeNull();
+    expect(await state.acquireLease("iso-b", "classify", 1_000, 10_500)).not.toBeNull();
 
     // 期限切れは取り直せる。前の持ち主の解放は、取り直された印を消さない
-    const c = await state.acquireLease("iso-a", "ingest", 1_000, 11_000);
+    const c = await state.acquireLease("iso-a", "classify", 1_000, 11_000);
     expect(c).not.toBeNull();
-    await state.releaseLease("iso-a", "ingest", a!);
-    expect(await state.acquireLease("iso-a", "ingest", 1_000, 11_500)).toBeNull();
+    await state.releaseLease("iso-a", "classify", a!);
+    expect(await state.acquireLease("iso-a", "classify", 1_000, 11_500)).toBeNull();
 
-    await state.releaseLease("iso-a", "ingest", c!);
-    expect(await state.acquireLease("iso-a", "ingest", 1_000, 11_500)).not.toBeNull();
+    await state.releaseLease("iso-a", "classify", c!);
+    expect(await state.acquireLease("iso-a", "classify", 1_000, 11_500)).not.toBeNull();
   });
 
   it("同じ tweet_id・insight_id の Searchlight 行も事例ごとに独立して保存される", async () => {

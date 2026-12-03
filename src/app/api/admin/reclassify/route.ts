@@ -1,8 +1,8 @@
 import { searchNotes } from "@/lib/birdxplorer";
-import { runTenantCronJob } from "@/lib/cron";
 import { sql } from "@/lib/db";
 import { publishSnapshot, readClusters, readNotes, upsertClusters, upsertNotes } from "@/lib/store";
 import type { Note } from "@/lib/types";
+import { runWithClassifyLease } from "../../cron/_lib/classify-lease";
 import { ensureMigrated } from "../../cron/_lib/migrate-once";
 import { classifyBatch, type Candidate } from "../../cron/ingest/classify";
 
@@ -43,7 +43,7 @@ function parseLimit(req: Request): number {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  return runTenantCronJob("reclassify", req, async (cfg) => {
+  return runWithClassifyLease("reclassify", req, maxDuration, async (cfg) => {
     await ensureMigrated();
     const limit = parseLimit(req);
 
