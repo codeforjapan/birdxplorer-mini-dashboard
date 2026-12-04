@@ -50,6 +50,18 @@ describe("chatJson", () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("timeout while reading body"));
   });
 
+  it("最後の要求は予算の残りで打ち切る", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => completion('{"a":1}')),
+    );
+
+    await chatJson({ ...params, timeoutMs: 90_000, wallBudgetMs: 1_000 });
+
+    expect(timeout.mock.calls[0][0]).toBeLessThanOrEqual(1_000);
+  });
+
   it("maxTokens と model は指定したときだけ既定を置き換える", async () => {
     const fetchMock = vi.fn(async () => completion('{"a":1}'));
     vi.stubGlobal("fetch", fetchMock);

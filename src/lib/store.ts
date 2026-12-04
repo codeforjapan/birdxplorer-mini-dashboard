@@ -202,8 +202,8 @@ export const UNCLASSIFIED_AT = 0;
  * 参照するノートより先にこちらを呼ぶ必要がある（呼び出し側の責務）。
  *
  * color_index と created_at は「採番後は変更しない」設計（migrations/001_init.sql,
- * src/lib/clusters.ts 参照）なので更新対象に含めない。name / description / alias_of
- * だけを更新できるようにする（再編成ジョブによるリネームやマージ操作のため）。
+ * src/lib/clusters.ts 参照）なので更新対象に含めない。name / description / alias_of /
+ * named_note_count だけを更新できるようにする（再編成ジョブによるリネームやマージ操作のため）。
  *
  * バッチ全体を1つの非対話的トランザクションにまとめる。理由は正しさ（FK 順序）ではなく
  * 可視性: publishSnapshot() が読む Repeatable Read スナップショットに、

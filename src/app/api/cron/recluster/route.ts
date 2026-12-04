@@ -8,6 +8,7 @@ import type { Cluster } from "@/lib/types";
 import { ensureMigrated } from "../_lib/migrate-once";
 import {
   absorbingClusterIds,
+  decideNamedCounts,
   groupNotesByCluster,
   isBackfilling,
   pickSpreadSamples,
@@ -18,8 +19,9 @@ import {
 export const runtime = "nodejs";
 
 /**
- * 統合と改名の2回の LLM 呼び出し（recluster.ts の壁時計予算は 150秒＋90秒）＋ Postgres の読み書き。
- * 統合は全クラスタの一覧を一度に読ませるので、ingest の1チャンクより応答が遅い。
+ * 統合と改名の2回の LLM 呼び出し（recluster.ts の壁時計予算は 150秒＋90秒。chatJson は最後の要求も
+ * 予算の残りで打ち切る）＋ Postgres の読み書き。統合は全クラスタの一覧を一度に読ませるので、
+ * ingest の1チャンクより応答が遅い。
  */
 export const maxDuration = 300;
 
@@ -65,7 +67,16 @@ export async function GET(req: Request): Promise<Response> {
 
     // 遡り分類が終わるまでは統合しない（isBackfilling 参照）。状態には触れず次の時間に持ち越す。
     if (isBackfilling(await getRun(cfg.slug, "ingest"))) {
-      return { activeClusters: 0, merged: 0, renamed: 0, renameCandidates: 0, skipped: 1, backfilling: 1 };
+      return {
+        activeClusters: 0,
+        merged: 0,
+        renamed: 0,
+        renameCandidates: 0,
+        mergeFailed: 0,
+        renameFailed: 0,
+        skipped: 1,
+        backfilling: 1,
+      };
     }
 
     const [original, notes] = await Promise.all([readClusters(cfg.slug), readNotes(cfg.slug)]);
@@ -92,7 +103,8 @@ export async function GET(req: Request): Promise<Response> {
     const activeAfter = activeClusters(clusters);
     const groupedAfter = groupNotesByCluster(clusters, notes);
     const countsAfter = new Map(activeAfter.map((c) => [c.id, groupedAfter.get(c.id)?.length ?? 0]));
-    const candidates = selectRenameCandidates(activeAfter, countsAfter, new Set((merge ?? []).map((m) => m.into)));
+    const mergedInto = new Set((merge ?? []).map((m) => m.into));
+    const candidates = selectRenameCandidates(activeAfter, countsAfter, mergedInto);
     const rename = await planRename(
       cfg,
       candidates.map(
@@ -106,13 +118,7 @@ export async function GET(req: Request): Promise<Response> {
       ),
     );
 
-    // 名前を確かめた件数を記録する。改名に失敗した回は候補の記録を進めず、次の時間に同じ候補を見直す。
-    // 記録の無いクラスタは今の件数を起点にする（そこから増えたら候補になる）
-    const namedCounts = new Map<string, number>();
-    for (const c of activeAfter) {
-      if (c.namedNoteCount === null) namedCounts.set(c.id, countsAfter.get(c.id) ?? 0);
-    }
-    if (rename !== null) for (const c of candidates) namedCounts.set(c.id, countsAfter.get(c.id) ?? 0);
+    const namedCounts = decideNamedCounts(activeAfter, countsAfter, mergedInto, rename === null ? [] : candidates);
     clusters = applyRename(clusters, rename ?? [], namedCounts);
 
     const changed = clusters.filter((c, i) => c !== original[i]);
@@ -124,7 +130,9 @@ export async function GET(req: Request): Promise<Response> {
       merged: (merge ?? []).reduce((sum, m) => sum + m.from.length, 0),
       renamed: rename?.length ?? 0,
       renameCandidates: candidates.length,
-      skipped: (merge === null ? 1 : 0) + (rename === null ? 1 : 0),
+      mergeFailed: merge === null ? 1 : 0,
+      renameFailed: rename === null ? 1 : 0,
+      skipped: 0,
       backfilling: 0,
     };
   });

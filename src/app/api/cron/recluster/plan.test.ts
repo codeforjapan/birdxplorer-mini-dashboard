@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Cluster, JobRun } from "@/lib/types";
 import {
   absorbingClusterIds,
+  decideNamedCounts,
   groupNotesByCluster,
   isBackfilling,
   pickSpreadSamples,
@@ -114,5 +115,35 @@ describe("selectRenameCandidates", () => {
 
   it("件数が変わらなければ、記録が0件でも候補にしない", () => {
     expect(selectRenameCandidates([cluster("a", { namedNoteCount: 0 })], new Map([["a", 0]]), new Set())).toEqual([]);
+  });
+});
+
+describe("decideNamedCounts", () => {
+  const counts = new Map([
+    ["reviewed", 30],
+    ["mergedMissed", 40],
+    ["fresh", 5],
+    ["empty", 0],
+    ["kept", 12],
+  ]);
+  const active = [
+    cluster("reviewed", { namedNoteCount: 10 }),
+    cluster("mergedMissed", { namedNoteCount: 20 }),
+    cluster("fresh"),
+    cluster("empty"),
+    cluster("kept", { namedNoteCount: 10 }),
+  ];
+
+  it("見直した候補は今の件数、見直せなかった統合先は 0、記録の無いものは今の件数（0件は除く）", () => {
+    const out = decideNamedCounts(active, counts, new Set(["reviewed", "mergedMissed"]), [active[0]]);
+    expect(Object.fromEntries(out)).toEqual({ reviewed: 30, mergedMissed: 0, fresh: 5 });
+  });
+
+  it("改名が失敗した回（見直し無し）は統合先の記録を 0 にし、次回の候補に残す", () => {
+    const out = decideNamedCounts(active, counts, new Set(["reviewed"]), []);
+    expect(out.get("reviewed")).toBe(0);
+    expect(selectRenameCandidates([cluster("reviewed", { namedNoteCount: 0 })], counts, new Set()).map((c) => c.id)).toEqual([
+      "reviewed",
+    ]);
   });
 });

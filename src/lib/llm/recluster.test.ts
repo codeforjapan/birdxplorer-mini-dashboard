@@ -26,10 +26,30 @@ describe("sanitizeMerge", () => {
     expect(plan).toEqual([{ from: ["b"], into: "a" }]);
   });
 
-  it("前回までに他を吸収したクラスタは統合元にしない", () => {
-    const clusters = [c("a", 1), c("b", 1), c("c", 1)];
-    const plan = sanitizeMerge([{ from: ["b", "c"], into: "a" }], clusters, new Set(["b"]));
-    expect(plan).toEqual([{ from: ["c"], into: "a" }]);
+  it("前回までに他を吸収したクラスタを統合元に含む操作は、操作ごと落とす", () => {
+    const clusters = [c("a", 1), c("b", 1), c("c", 1), c("d", 1)];
+    const plan = sanitizeMerge(
+      [
+        { from: ["b", "c"], into: "a" },
+        { from: ["c"], into: "d" },
+      ],
+      clusters,
+      new Set(["b"]),
+    );
+    expect(plan).toEqual([{ from: ["c"], into: "d" }]);
+  });
+
+  it("1回の中で連鎖になるIDが混じった操作は、操作ごと落とす", () => {
+    const clusters = [c("a", 1), c("b", 1), c("c", 1), c("d", 1)];
+    const plan = sanitizeMerge(
+      [
+        { from: ["b"], into: "a" },
+        { from: ["a", "c"], into: "d" },
+      ],
+      clusters,
+      none,
+    );
+    expect(plan).toEqual([{ from: ["b"], into: "a" }]);
   });
 
   it("統合後に全体の25%を超える操作は操作ごと落とす", () => {
@@ -76,6 +96,12 @@ describe("sanitizeRename", () => {
       candidates,
     );
     expect(plan).toEqual([{ id: "a", name: "新名", description: null }]);
+  });
+
+  it("名前の前後の空白は落として保存する", () => {
+    expect(sanitizeRename([{ id: "a", name: " 新名 ", description: null }], candidates)).toEqual([
+      { id: "a", name: "新名", description: null },
+    ]);
   });
 
   it("名前が同じでも説明が変われば残す", () => {

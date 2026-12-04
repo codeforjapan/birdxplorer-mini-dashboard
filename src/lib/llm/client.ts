@@ -249,6 +249,7 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
         return { ok: false, reason: `wall time budget exceeded (last: ${lastReason})` };
       }
 
+      // 予算ぎりぎりに出した要求が timeoutMs いっぱい待って予算を超えないよう、残り時間で打ち切る
       const outcome = await requestOnce(
         attribution,
         systemPrompt,
@@ -256,7 +257,7 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
         jsonSchema,
         schemaName,
         temperature,
-        timeoutMs,
+        Math.min(timeoutMs, deadline - Date.now()),
         params.maxTokens,
         params.model,
       );

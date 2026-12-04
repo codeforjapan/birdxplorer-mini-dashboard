@@ -181,6 +181,7 @@ export const MIN_NOTES_FOR_SHARE_CAP = 200;
  *     禁止すれば構造的に発生しえない）。
  *   - 前回までに他を吸収したクラスタ（absorbedIds）は from にしない。上の制約は1回の中の
  *     連鎖しか防げず、沖縄試験では実行をまたいで 134 本が深さ4で1本に連鎖統合された。
+ *   - from の上2つの制約に触れる操作は、そのIDだけでなく操作ごと落とす。
  *   - 統合後の into が全体の {@link MAX_CLUSTER_SHARE} を超える操作は、操作ごと落とす。
  *
  * 個々の操作を配列の先頭から順に処理し、既に確定した from/into の集合と衝突する
@@ -209,10 +210,11 @@ export function sanitizeMerge(
     // into が既に他の操作の from として消費されている＝連鎖になるので不採用
     if (claimedFrom.has(into)) continue;
 
-    const from = [...new Set(parsed.data.from)].filter(
-      (id) => counts.has(id) && id !== into && !claimedFrom.has(id) && !intoTargets.has(id) && !absorbedIds.has(id),
-    );
+    // 実在しないIDと自分自身は読み飛ばす。連鎖になるIDが1つでも混じった操作は、
+    // モデルが関係を取り違えている恐れがあるので操作ごと落とす（過剰統合の側に倒さない）
+    const from = [...new Set(parsed.data.from)].filter((id) => counts.has(id) && id !== into);
     if (from.length === 0) continue;
+    if (from.some((id) => claimedFrom.has(id) || intoTargets.has(id) || absorbedIds.has(id))) continue;
 
     const merged = (counts.get(into) ?? 0) + from.reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
     if (merged > shareCap) continue;
@@ -246,7 +248,7 @@ export function sanitizeRename(
     if (name.trim() === current.get(id)?.name && (description === null || description.trim() === current.get(id)?.description)) continue;
 
     seen.add(id);
-    kept.push({ id, name, description: description?.trim() || null });
+    kept.push({ id, name: name.trim(), description: description?.trim() || null });
   }
   return kept;
 }
@@ -282,7 +284,8 @@ export async function planMerge(
     temperature: 0,
     timeoutMs: 90_000,
     wallBudgetMs: 150_000,
-    maxTokens: 8_000,
+    // 推論するモデルは推論のトークンもここに数える。熊本 176 本で出力 3,752 だったので余裕を持たせる
+    maxTokens: 16_000,
   });
   if (!outcome.ok) return null;
 
