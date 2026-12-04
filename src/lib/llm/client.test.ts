@@ -57,9 +57,19 @@ describe("chatJson", () => {
       vi.fn(async () => completion('{"a":1}')),
     );
 
-    await chatJson({ ...params, timeoutMs: 90_000, wallBudgetMs: 1_000 });
+    await chatJson({ ...params, timeoutMs: 90_000, wallBudgetMs: 2_000 });
 
-    expect(timeout.mock.calls[0][0]).toBeLessThanOrEqual(1_000);
+    expect(timeout.mock.calls[0][0]).toBeLessThanOrEqual(2_000);
+  });
+
+  it("予算の残りが1秒未満なら要求を出さない", async () => {
+    const fetchMock = vi.fn(async () => completion('{"a":1}'));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const r = await chatJson({ ...params, wallBudgetMs: 500 });
+
+    expect(r.ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("maxTokens と model は指定したときだけ既定を置き換える", async () => {

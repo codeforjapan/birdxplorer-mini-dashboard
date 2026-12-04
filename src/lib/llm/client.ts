@@ -37,6 +37,8 @@ const MAX_BACKOFF_MS = 8_000;
  * 個々のリトライがいくら積み重なってもここで必ず打ち切る。
  */
 const MAX_TOTAL_WALL_MS = 45_000;
+/** 予算の残りがこれ未満なら要求を出さない。応答が間に合わず、入力分の課金だけが無駄になるため。 */
+const MIN_REQUEST_MS = 1_000;
 
 export type Attribution = { githubRepo: string; appTitle: string };
 
@@ -244,12 +246,13 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
   for (let ask = 1; ask <= MAX_ASKS; ask++) {
     for (let httpAttempt = 1; httpAttempt <= MAX_HTTP_ATTEMPTS_PER_ASK; httpAttempt++) {
       totalAttempt++;
-      if (Date.now() >= deadline) {
+      // 予算ぎりぎりに出した要求が timeoutMs いっぱい待って予算を超えないよう、残り時間で打ち切る
+      const remainingMs = deadline - Date.now();
+      if (remainingMs < MIN_REQUEST_MS) {
         log(stage, totalAttempt, `wall time budget exceeded (last: ${lastReason})`);
         return { ok: false, reason: `wall time budget exceeded (last: ${lastReason})` };
       }
 
-      // 予算ぎりぎりに出した要求が timeoutMs いっぱい待って予算を超えないよう、残り時間で打ち切る
       const outcome = await requestOnce(
         attribution,
         systemPrompt,
@@ -257,7 +260,7 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
         jsonSchema,
         schemaName,
         temperature,
-        Math.min(timeoutMs, deadline - Date.now()),
+        Math.min(timeoutMs, remainingMs),
         params.maxTokens,
         params.model,
       );
