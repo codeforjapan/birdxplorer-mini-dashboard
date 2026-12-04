@@ -87,6 +87,8 @@ export type Cluster = {
   createdAt: number;
   /** マージ先のクラスタID。非nullならこのクラスタは吸収済み。 */
   aliasOf: string | null;
+  /** recluster が最後に名前を確かめたときの件数。null は未記録。 */
+  namedNoteCount: number | null;
 };
 
 /** タイムラインのビン1つ分の集計。 */

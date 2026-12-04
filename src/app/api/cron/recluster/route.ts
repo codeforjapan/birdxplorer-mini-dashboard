@@ -1,86 +1,63 @@
-import { activeClusters, resolveClusterId } from "@/lib/clusters";
+import { activeClusters } from "@/lib/clusters";
 import { runTenantCronJob } from "@/lib/cron";
-import { planRecluster } from "@/lib/llm";
+import { planMerge, planRename } from "@/lib/llm";
 import type { ReclusterPlan, ReportCluster } from "@/lib/llm";
 import { getRun } from "@/lib/state";
 import { publishSnapshot, readClusters, readNotes, upsertClusters } from "@/lib/store";
-import type { Cluster, Note } from "@/lib/types";
+import type { Cluster } from "@/lib/types";
 import { ensureMigrated } from "../_lib/migrate-once";
-import { isBackfilling, pickSpreadSamples } from "./plan";
+import {
+  absorbingClusterIds,
+  decideNamedCounts,
+  groupNotesByCluster,
+  isBackfilling,
+  pickSpreadSamples,
+  selectRenameCandidates,
+} from "./plan";
 
 // migrate() が node:fs に依存するため（ingest/route.ts のコメント参照）。
 export const runtime = "nodejs";
 
 /**
- * LLM 呼び出しは1回（chatJson の壁時計予算は最大45秒）＋ Postgres の読み書きのみで、
- * ingest のようなページングやチャンク分割の繰り返しがない。コールドスタート（db.ts 参照）
- * を吸収できる程度の余裕を見て、10秒既定よりは十分長いが ingest より短い値にする。
+ * 統合と改名の2回の LLM 呼び出し（recluster.ts の壁時計予算は 150秒＋90秒。chatJson は最後の要求も
+ * 予算の残りで打ち切る）＋ Postgres の読み書き。統合は全クラスタの一覧を一度に読ませるので、
+ * ingest の1チャンクより応答が遅い。
  */
-export const maxDuration = 90;
+export const maxDuration = 300;
 
 // 1クラスタあたり LLM に渡す代表ノートの件数。多すぎるとプロンプトが肥大化するため、
 // 期間全体から少数だけ渡す（pickSpreadSamples 参照）。
 const SAMPLE_SIZE = 5;
+// 統合には全クラスタを一度に渡すので、名前だけでは見分けられない噂を区別できる程度の短い抜粋にとどめる
+const MERGE_SAMPLE_SIZE = 2;
+const MERGE_SAMPLE_CHARS = 120;
 
-/** 除外されていないノートを resolveClusterId 済みのクラスタIDでグルーピングし、代表ノートを添える。 */
-function buildReportClusters(clusters: readonly Cluster[], notes: readonly Note[]): ReportCluster[] {
-  const active = activeClusters(clusters);
-  if (active.length === 0) return [];
-
-  const grouped = new Map<string, Note[]>();
-  for (const note of notes) {
-    if (note.excluded) continue;
-    const resolved = resolveClusterId(note.clusterId, clusters);
-    if (!resolved) continue;
-    const list = grouped.get(resolved);
-    if (list) list.push(note);
-    else grouped.set(resolved, [note]);
-  }
-
-  return active.map((c) => {
-    const notesForCluster = grouped.get(c.id) ?? [];
-    const samples = pickSpreadSamples(notesForCluster, SAMPLE_SIZE).map((n) => n.summary);
-    return {
-      clusterId: c.id,
-      name: c.name,
-      description: c.description,
-      noteCount: notesForCluster.length,
-      sampleSummaries: samples,
-    };
-  });
+/** from クラスタに alias_of = into を立てる（元IDは削除せず、notes.cluster_id も書き換えない — src/lib/clusters.ts 参照）。 */
+function applyMerge(clusters: readonly Cluster[], merge: ReclusterPlan["merge"]): Cluster[] {
+  const into = new Map(merge.flatMap((m) => m.from.map((id) => [id, m.into] as const)));
+  return clusters.map((c) => (into.has(c.id) ? { ...c, aliasOf: into.get(c.id) ?? null } : c));
 }
 
 /**
- * プランを適用する。
- * merge: from クラスタに alias_of = into を立てるだけ（元IDは削除せず、notes.cluster_id も書き換えない
- *   — 参照側は必ず resolveClusterId を通す設計。src/lib/clusters.ts 参照）。
- * rename: name/description を更新する。description が null の場合はモデルが「変更なし」の意図で
- *   返してきたとみなし、既存の説明を保持する（誤って空文字に落とさないため）。
- * 変更されたクラスタだけを返す（呼び出し側が upsertClusters に渡す差分）。
+ * 改名と、名前を確かめた件数の記録を反映する。description が null の場合はモデルが「変更なし」の意図で
+ * 返してきたとみなし、既存の説明を保持する（誤って空文字に落とさないため）。
  */
-function applyPlan(clusters: readonly Cluster[], plan: ReclusterPlan): Cluster[] {
-  const byId = new Map(clusters.map((c) => [c.id, c]));
-  const changed = new Map<string, Cluster>();
-
-  for (const { from, into } of plan.merge) {
-    for (const id of from) {
-      const c = byId.get(id);
-      if (!c) continue; // planRecluster が実在チェック済みだが念のため
-      const updated: Cluster = { ...c, aliasOf: into };
-      byId.set(id, updated);
-      changed.set(id, updated);
-    }
-  }
-
-  for (const { id, name, description } of plan.rename) {
-    const c = byId.get(id);
-    if (!c) continue;
-    const updated: Cluster = { ...c, name, description: description ?? c.description };
-    byId.set(id, updated);
-    changed.set(id, updated);
-  }
-
-  return [...changed.values()];
+function applyRename(
+  clusters: readonly Cluster[],
+  rename: ReclusterPlan["rename"],
+  namedCounts: ReadonlyMap<string, number>,
+): Cluster[] {
+  const byId = new Map(rename.map((r) => [r.id, r]));
+  return clusters.map((c) => {
+    const r = byId.get(c.id);
+    const named = namedCounts.get(c.id);
+    if (!r && named === undefined) return c;
+    return {
+      ...c,
+      ...(r ? { name: r.name, description: r.description ?? c.description } : {}),
+      ...(named === undefined ? {} : { namedNoteCount: named }),
+    };
+  });
 }
 
 /** Vercel cron は GET で発火するため GET が本体（ingest/route.ts の同じ注記を参照）。 */
@@ -90,28 +67,71 @@ export async function GET(req: Request): Promise<Response> {
 
     // 遡り分類が終わるまでは統合しない（isBackfilling 参照）。状態には触れず次の時間に持ち越す。
     if (isBackfilling(await getRun(cfg.slug, "ingest"))) {
-      return { activeClusters: 0, merged: 0, renamed: 0, skipped: 1, backfilling: 1 };
+      return {
+        activeClusters: 0,
+        merged: 0,
+        renamed: 0,
+        renameCandidates: 0,
+        mergeFailed: 0,
+        renameFailed: 0,
+        skipped: 1,
+        backfilling: 1,
+      };
     }
 
-    const [clusters, notes] = await Promise.all([readClusters(cfg.slug), readNotes(cfg.slug)]);
-    const reportClusters = buildReportClusters(clusters, notes);
+    const [original, notes] = await Promise.all([readClusters(cfg.slug), readNotes(cfg.slug)]);
+    const active = activeClusters(original);
+    const grouped = groupNotesByCluster(original, notes);
+    const counts = new Map(active.map((c) => [c.id, grouped.get(c.id)?.length ?? 0]));
 
-    const plan = await planRecluster(cfg, reportClusters);
+    // null は統合の問い合わせが失敗した回。統合はせず、改名だけは進める
+    const merge = await planMerge(
+      cfg,
+      active.map((c) => ({
+        clusterId: c.id,
+        name: c.name,
+        description: c.description,
+        noteCount: counts.get(c.id) ?? 0,
+        sampleSummaries: pickSpreadSamples(grouped.get(c.id) ?? [], MERGE_SAMPLE_SIZE).map((n) =>
+          n.summary.slice(0, MERGE_SAMPLE_CHARS),
+        ),
+      })),
+      absorbingClusterIds(original),
+    );
+    let clusters = applyMerge(original, merge ?? []);
 
-    // null は「今回はスキップ」。状態には一切触れず、次の時間に持ち越す（決定どおり）。
-    if (plan === null) {
-      return { activeClusters: reportClusters.length, merged: 0, renamed: 0, skipped: 1, backfilling: 0 };
-    }
+    const activeAfter = activeClusters(clusters);
+    const groupedAfter = groupNotesByCluster(clusters, notes);
+    const countsAfter = new Map(activeAfter.map((c) => [c.id, groupedAfter.get(c.id)?.length ?? 0]));
+    const mergedInto = new Set((merge ?? []).map((m) => m.into));
+    const candidates = selectRenameCandidates(activeAfter, countsAfter, mergedInto);
+    const rename = await planRename(
+      cfg,
+      candidates.map(
+        (c): ReportCluster => ({
+          clusterId: c.id,
+          name: c.name,
+          description: c.description,
+          noteCount: countsAfter.get(c.id) ?? 0,
+          sampleSummaries: pickSpreadSamples(groupedAfter.get(c.id) ?? [], SAMPLE_SIZE).map((n) => n.summary),
+        }),
+      ),
+    );
 
-    const changed = applyPlan(clusters, plan);
+    const namedCounts = decideNamedCounts(activeAfter, countsAfter, mergedInto, rename === null ? [] : candidates);
+    clusters = applyRename(clusters, rename ?? [], namedCounts);
+
+    const changed = clusters.filter((c, i) => c !== original[i]);
     await upsertClusters(cfg.slug, changed);
-    await publishSnapshot(cfg);
+    if ((merge ?? []).length > 0 || (rename ?? []).length > 0) await publishSnapshot(cfg);
 
-    const merged = plan.merge.reduce((sum, m) => sum + m.from.length, 0);
     return {
-      activeClusters: reportClusters.length,
-      merged,
-      renamed: plan.rename.length,
+      activeClusters: active.length,
+      merged: (merge ?? []).reduce((sum, m) => sum + m.from.length, 0),
+      renamed: rename?.length ?? 0,
+      renameCandidates: candidates.length,
+      mergeFailed: merge === null ? 1 : 0,
+      renameFailed: rename === null ? 1 : 0,
       skipped: 0,
       backfilling: 0,
     };

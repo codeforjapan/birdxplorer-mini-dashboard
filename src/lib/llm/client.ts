@@ -37,6 +37,8 @@ const MAX_BACKOFF_MS = 8_000;
  * 個々のリトライがいくら積み重なってもここで必ず打ち切る。
  */
 const MAX_TOTAL_WALL_MS = 45_000;
+/** 予算の残りがこれ未満なら要求を出さない。応答が間に合わず、入力分の課金だけが無駄になるため。 */
+const MIN_REQUEST_MS = 1_000;
 
 export type Attribution = { githubRepo: string; appTitle: string };
 
@@ -66,6 +68,12 @@ export type ChatJsonParams<T> = {
   temperature?: number;
   /** 1回のHTTPリクエストのタイムアウト（ms）。既定 20秒。 */
   timeoutMs?: number;
+  /** 呼び出し全体の壁時計予算（ms）。既定 {@link MAX_TOTAL_WALL_MS}。 */
+  wallBudgetMs?: number;
+  /** 出力トークンの上限。未指定ならモデルの既定。 */
+  maxTokens?: number;
+  /** 環境変数 OPENROUTER_MODEL の代わりに使うモデル。 */
+  model?: string;
 };
 
 export type ChatJsonResult<T> = { ok: true; data: T } | { ok: false; reason: string };
@@ -98,6 +106,7 @@ const OpenRouterEnvelopeSchema = z.object({
     .array(
       z.object({
         message: z.object({ content: z.string().nullable().optional() }),
+        finish_reason: z.string().nullable().optional(),
       }),
     )
     .min(1),
@@ -105,7 +114,11 @@ const OpenRouterEnvelopeSchema = z.object({
 
 type RequestOutcome =
   | { kind: "content"; content: string }
-  | { kind: "failure"; retryable: boolean; reason: string };
+  | { kind: "failure"; retryable: boolean; reason: string; giveUp?: boolean };
+
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+}
 
 async function requestOnce(
   attribution: Attribution,
@@ -115,6 +128,8 @@ async function requestOnce(
   schemaName: string,
   temperature: number,
   timeoutMs: number,
+  maxTokens: number | undefined,
+  model: string | undefined,
 ): Promise<RequestOutcome> {
   const { OPENROUTER_API_KEY, OPENROUTER_MODEL } = llmEnv();
 
@@ -129,12 +144,13 @@ async function requestOnce(
         "X-Title": attribution.appTitle,
       },
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model: model ?? OPENROUTER_MODEL,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: JSON.stringify(userPayload) },
         ],
         temperature,
+        ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
         response_format: {
           type: "json_schema",
           json_schema: { name: schemaName, strict: true, schema: jsonSchema },
@@ -146,11 +162,10 @@ async function requestOnce(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
     return {
       kind: "failure",
       retryable: true,
-      reason: isTimeout ? "timeout" : `network error: ${err instanceof Error ? err.message : String(err)}`,
+      reason: isTimeout(err) ? "timeout" : `network error: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 
@@ -162,7 +177,9 @@ async function requestOnce(
   let body: unknown;
   try {
     body = await res.json();
-  } catch {
+  } catch (err) {
+    // ヘッダーの後、本文を受け取っている最中にも timeout の signal は効く
+    if (isTimeout(err)) return { kind: "failure", retryable: true, reason: "timeout while reading body" };
     return { kind: "failure", retryable: false, reason: "response body was not JSON" };
   }
 
@@ -170,7 +187,12 @@ async function requestOnce(
   if (!envelope.success) {
     return { kind: "failure", retryable: false, reason: "unexpected OpenRouter response envelope" };
   }
-  const content = envelope.data.choices[0]?.message.content;
+  const choice = envelope.data.choices[0];
+  // 上限で切れた出力は JSON として壊れている。聞き直しても同じ長さで切れるので再質問もしない
+  if (choice.finish_reason === "length") {
+    return { kind: "failure", retryable: false, reason: "output truncated (finish_reason=length)", giveUp: true };
+  }
+  const content = choice.message.content;
   if (!content) {
     return { kind: "failure", retryable: false, reason: "empty content from model" };
   }
@@ -216,7 +238,7 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
   const { attribution, stage, systemPrompt, userPayload, jsonSchema, schemaName, zodSchema } = params;
   const temperature = params.temperature ?? 0;
   const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const deadline = Date.now() + MAX_TOTAL_WALL_MS;
+  const deadline = Date.now() + (params.wallBudgetMs ?? MAX_TOTAL_WALL_MS);
 
   let lastReason = "unknown failure";
   let totalAttempt = 0;
@@ -224,16 +246,29 @@ export async function chatJson<T>(params: ChatJsonParams<T>): Promise<ChatJsonRe
   for (let ask = 1; ask <= MAX_ASKS; ask++) {
     for (let httpAttempt = 1; httpAttempt <= MAX_HTTP_ATTEMPTS_PER_ASK; httpAttempt++) {
       totalAttempt++;
-      if (Date.now() >= deadline) {
+      // 予算ぎりぎりに出した要求が timeoutMs いっぱい待って予算を超えないよう、残り時間で打ち切る
+      const remainingMs = deadline - Date.now();
+      if (remainingMs < MIN_REQUEST_MS) {
         log(stage, totalAttempt, `wall time budget exceeded (last: ${lastReason})`);
         return { ok: false, reason: `wall time budget exceeded (last: ${lastReason})` };
       }
 
-      const outcome = await requestOnce(attribution, systemPrompt, userPayload, jsonSchema, schemaName, temperature, timeoutMs);
+      const outcome = await requestOnce(
+        attribution,
+        systemPrompt,
+        userPayload,
+        jsonSchema,
+        schemaName,
+        temperature,
+        Math.min(timeoutMs, remainingMs),
+        params.maxTokens,
+        params.model,
+      );
 
       if (outcome.kind === "failure") {
         lastReason = outcome.reason;
         log(stage, totalAttempt, `request failed: ${outcome.reason}`);
+        if (outcome.giveUp) return { ok: false, reason: lastReason };
         if (!outcome.retryable || httpAttempt === MAX_HTTP_ATTEMPTS_PER_ASK) break; // この ask 内のHTTP再試行を諦め、次の ask（再質問）へ
         await sleep(backoffDelay(httpAttempt));
         continue;

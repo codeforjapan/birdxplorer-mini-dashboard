@@ -86,5 +86,6 @@ export function createCluster(
     colorIndex: nextColorIndex(clusters),
     createdAt: now,
     aliasOf: null,
+    namedNoteCount: null,
   };
 }
