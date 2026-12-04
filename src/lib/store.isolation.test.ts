@@ -35,6 +35,7 @@ const cluster = (name: string): Cluster => ({
   colorIndex: 0,
   createdAt: 1_000,
   aliasOf: null,
+  namedNoteCount: null,
 });
 
 const note = (over: Partial<Note>): Note => ({

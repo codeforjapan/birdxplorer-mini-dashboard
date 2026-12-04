@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolveTenantConfig } from "../tenant/resolve";
 import type { TenantConfig, TenantSettings, TenantTypeId } from "../tenant/types";
 import { buildAssignSystemPrompt } from "./assign";
-import { buildReclusterSystemPrompt } from "./recluster";
+import { buildMergeSystemPrompt, buildRenameSystemPrompt } from "./recluster";
 import { buildRelevanceSystemPrompt } from "./relevance";
 import { buildCumulativeSystemPrompt, buildDigestSystemPrompt } from "./report";
 
@@ -66,19 +66,19 @@ describe("buildRelevanceSystemPrompt", () => {
 });
 
 describe("中立性ルール", () => {
-  it("選挙型の assign / recluster は namingNeutralityRule を含む", () => {
+  it("選挙型の assign / 改名は namingNeutralityRule を含む", () => {
     const cfg = cfgOf("election");
     const rule = cfg.taxonomy.namingNeutralityRule;
     expect(rule).toBeTruthy();
     expect(buildAssignSystemPrompt(cfg)).toContain(rule as string);
-    expect(buildReclusterSystemPrompt(cfg)).toContain(rule as string);
+    expect(buildRenameSystemPrompt(cfg)).toContain(rule as string);
   });
 
   it("災害型は null なので、中立性の段落ごと出さない", () => {
     const cfg = cfgOf("disaster");
     expect(cfg.taxonomy.namingNeutralityRule).toBeNull();
     const assign = buildAssignSystemPrompt(cfg);
-    const recluster = buildReclusterSystemPrompt(cfg);
+    const recluster = buildRenameSystemPrompt(cfg);
     expect(assign).not.toContain("null");
     expect(recluster).not.toContain("null");
     expect(assign).not.toContain("評価にならない");
@@ -102,7 +102,8 @@ describe("固有名詞のハードコード禁止", () => {
       const prompts = [
         buildRelevanceSystemPrompt(cfg),
         buildAssignSystemPrompt(cfg),
-        buildReclusterSystemPrompt(cfg),
+        buildMergeSystemPrompt(cfg),
+        buildRenameSystemPrompt(cfg),
         buildDigestSystemPrompt(cfg),
         buildCumulativeSystemPrompt(cfg),
       ];

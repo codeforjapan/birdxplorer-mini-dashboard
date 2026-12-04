@@ -57,6 +57,7 @@ type ClusterRow = {
   color_index: number;
   created_at: string | number;
   alias_of: string | null;
+  named_note_count: number | null;
 };
 
 // searchlight_cross_posts の行形（migrations/004_searchlight_cross_posts.sql と一致）。
@@ -110,6 +111,7 @@ function mapClusterRow(row: ClusterRow): Cluster {
     colorIndex: row.color_index,
     createdAt: bigintToNumber(row.created_at),
     aliasOf: row.alias_of,
+    namedNoteCount: row.named_note_count,
   };
 }
 
@@ -213,13 +215,14 @@ export async function upsertClusters(tenantId: string, clusters: readonly Cluste
   await sql().transaction((txn) =>
     clusters.map((c) =>
       txn.query(
-        `insert into clusters (id, name, description, color_index, created_at, alias_of, tenant_id)
-         values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into clusters (id, name, description, color_index, created_at, alias_of, named_note_count, tenant_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
          on conflict (tenant_id, id) do update set
            name = excluded.name,
            description = excluded.description,
-           alias_of = excluded.alias_of`,
-        [c.id, c.name, c.description, c.colorIndex, c.createdAt, c.aliasOf, tenantId],
+           alias_of = excluded.alias_of,
+           named_note_count = excluded.named_note_count`,
+        [c.id, c.name, c.description, c.colorIndex, c.createdAt, c.aliasOf, c.namedNoteCount, tenantId],
       ),
     ),
   );
