@@ -8,6 +8,7 @@ import type {
   Cluster,
   CrossPlatform,
   CrossPost,
+  CrossPostsFile,
   Note,
   SearchlightBadge,
   TimelineBin,
@@ -45,6 +46,17 @@ export function formatCount(n: number): string {
  */
 export function safeIsMonitoringEnded(cfg: PublicTenantConfig, now: number = Date.now()): boolean {
   return isTenantMonitoringEnded(cfg, now);
+}
+
+/**
+ * Searchlight を設定した事例は同期前の0件でも出す（これから入るため）。設定が無くてもデータがあれば出す。
+ * ファイルが読めない（null）ときは件数が分からないので出す側に倒す（一時的な取得失敗でタブを消さない）。
+ */
+export function showOtherTab(
+  cfg: Pick<PublicTenantConfig, "hasSearchlight">,
+  file: Pick<CrossPostsFile, "posts"> | null,
+): boolean {
+  return cfg.hasSearchlight || file === null || file.posts.length > 0;
 }
 
 /** 収集終了メッセージに使う日付ラベル。終了日を表示文言に埋め込む唯一の場所。 */

@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 /**
- * X / 他プラットフォームの2タブ殻。選択タブだけを描画し、URL の ?tab= に同期する
+ * X / 他プラットフォームの2タブ殻（他プラットフォームが無ければ X だけ）。選択タブだけを描画し、URL の ?tab= に同期する
  * （履歴を汚さない replaceState。共有・リロードで復元できる）。
  * タブ＝タブパネルの関連付け（role/aria）も張る。
  */
@@ -14,9 +14,11 @@ export function Tabs({
 }: {
   initialTab: "x" | "other";
   xPanel: React.ReactNode;
+  /** null ならタブ列を出さず X だけを描く */
   otherPanel: React.ReactNode;
 }) {
   const [active, setActive] = useState<"x" | "other">(initialTab);
+  if (otherPanel === null) return xPanel;
 
   const select = (tab: "x" | "other") => {
     setActive(tab);
