@@ -127,4 +127,8 @@ describe("showOtherTab", () => {
   it("設定もデータも無ければ出さない", () => {
     expect(showOtherTab({ hasSearchlight: false }, 0)).toBe(false);
   });
+
+  it("件数が読めなかったときは出す", () => {
+    expect(showOtherTab({ hasSearchlight: false }, null)).toBe(true);
+  });
 });

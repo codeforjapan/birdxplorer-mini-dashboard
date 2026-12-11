@@ -175,7 +175,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
           </div>
         }
         otherPanel={
-          !showOtherTab(config, crossPosts.length) ? null : crossPosts.length > 0 ? (
+          !showOtherTab(config, crossPostsFile ? crossPosts.length : null) ? null : crossPosts.length > 0 ? (
             <CrossPlatformTab
               posts={crossPosts}
               axis={crossAxis}
