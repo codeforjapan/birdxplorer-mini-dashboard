@@ -1,3 +1,4 @@
+import { OTHER_CLUSTER_ID } from "@/lib/constants";
 import { binRangeLabel, hhmm } from "@/lib/time";
 import { statusLabel, type ViewNote } from "@/lib/view";
 import { Linkified } from "./Linkified";
@@ -6,6 +7,7 @@ import { SearchlightBadges } from "./SearchlightBadges";
 /**
  * 詳細パネル(design.md §6.5)。
  * 集約前の実クラスタ名を表示する(グラフ・凡例は「その他」に畳むが、ここでは畳まない)。
+ * 話題単位で表示しているときは「話題 › クラスタ」とし、色は凡例と揃えて話題の色にする。
  */
 export function DetailPanel({
   binStartAt,
@@ -40,7 +42,7 @@ export function DetailPanel({
                     <span
                       className="tabular inline-flex items-center gap-1 rounded text-[10px]"
                       style={{
-                        backgroundColor: `${note.cluster.color}22`,
+                        backgroundColor: `${(note.topic ?? note.cluster).color}22`,
                         color: "var(--color-body)",
                         padding: "1px 6px",
                       }}
@@ -48,8 +50,14 @@ export function DetailPanel({
                       <span
                         aria-hidden
                         className="inline-block size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: note.cluster.color }}
+                        style={{ backgroundColor: (note.topic ?? note.cluster).color }}
                       />
+                      {note.topic && note.topic.id !== OTHER_CLUSTER_ID && (
+                        <>
+                          <span className="font-semibold">{note.topic.name}</span>
+                          <span className="text-label">›</span>
+                        </>
+                      )}
                       {note.cluster.name}
                     </span>
                   ) : (

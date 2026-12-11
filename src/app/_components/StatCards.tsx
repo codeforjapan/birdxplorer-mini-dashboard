@@ -3,7 +3,7 @@ import { binRangeLabel, binWidthLabel, hhmm } from "@/lib/time";
 import { formatCount, type StatCards as StatCardsData } from "@/lib/view";
 
 /**
- * 統計カード(design.md §6.2)。カード3・4(最大クラスタ・ピーク帯)は呼び出し側で
+ * 統計カード(design.md §6.2)。カード3・4(最大の話題またはクラスタ・ピーク帯)は呼び出し側で
  * 実データから算出済みの値を受け取るだけで、ここではハードコードしない。
  * カード2(本震・投開票日など)は事例設定の整形済み値をそのまま表示する
  * （型によって形が変わるため、フォーマットの組み立てはここでは行わない）。
@@ -15,9 +15,12 @@ export function StatCards({
   stats,
   binMinutes,
   config,
+  largestLabel,
 }: {
   stats: StatCardsData;
   binMinutes: number;
+  /** 凡例と同じ単位で呼ぶ（話題単位なら「最大の話題」） */
+  largestLabel: string;
   config: Pick<PublicTenantConfig, "keyMomentLabel" | "keyMomentValue">;
 }) {
   const peak = stats.peakBin;
@@ -40,7 +43,7 @@ export function StatCards({
       />
       <StatCard label={config.keyMomentLabel} value={config.keyMomentValue} valueClassName="text-accent" />
       <StatCard
-        label="最大クラスタ"
+        label={largestLabel}
         value={stats.largestCluster?.name ?? "—"}
         hint={stats.largestCluster ? `${formatCount(stats.largestCluster.count)}件` : undefined}
       />

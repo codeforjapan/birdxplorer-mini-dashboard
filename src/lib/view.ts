@@ -4,7 +4,16 @@ import { clusterColor, MAX_DISTINCT_CLUSTERS, OTHER_CLUSTER_COLOR, OTHER_CLUSTER
 import { isTenantMonitoringEnded } from "./tenant/resolve";
 import type { PublicTenantConfig } from "./tenant/types";
 import { binStart, jstDateLabel, nextBin } from "./time";
-import type { Cluster, CrossPlatform, CrossPost, Note, SearchlightBadge, TimelineBin, TimelineFile } from "./types";
+import type {
+  Cluster,
+  CrossPlatform,
+  CrossPost,
+  Note,
+  SearchlightBadge,
+  TimelineBin,
+  TimelineFile,
+  Topic,
+} from "./types";
 
 /**
  * 現在時刻の取得を1箇所に集約する。
@@ -191,6 +200,62 @@ export function buildAllDisplayClusters(
   }));
 }
 
+/** 話題（または「その他」）への参照。ノートの所属表示と Note 一覧の見出しに使う。 */
+export type TopicRef = { id: string; name: string; color: string };
+
+const OTHER_TOPIC: TopicRef = { id: OTHER_CLUSTER_ID, name: "その他", color: OTHER_CLUSTER_COLOR };
+
+/**
+ * 話題単位の表示（spec.md §4 Stage 3b、design.md §3）。
+ *
+ * 色は話題の colorIndex（作成時に決めて以後変えない）で引く。クラスタ単位の上位8集約と違い、
+ * 件数順位で色を振り直さないので、話題の色は日をまたいでも変わらない。話題を持たない
+ * クラスタは「その他」にまとめる。吸収済みのクラスタは古い topicId を持ったままのことが
+ * あるため、必ず統合先のクラスタの話題で引く。
+ */
+export function buildTopicDisplay(
+  notes: readonly Note[],
+  clusters: readonly Cluster[],
+  topics: readonly Topic[],
+): { display: DisplayClusterMap; topicOf: Map<string, TopicRef> } {
+  const live = new Map(topics.filter((t) => t.retiredAt === null).map((t) => [t.id, t]));
+  const countByResolved = countByResolvedCluster(notes, clusters);
+
+  const topicOf = new Map<string, TopicRef>();
+  const countByTopic = new Map<string, number>();
+  for (const cluster of activeClusters(clusters)) {
+    const topic = cluster.topicId ? live.get(cluster.topicId) : undefined;
+    const ref = topic ? { id: topic.id, name: topic.name, color: clusterColor(topic.colorIndex) } : OTHER_TOPIC;
+    topicOf.set(cluster.id, ref);
+    countByTopic.set(ref.id, (countByTopic.get(ref.id) ?? 0) + (countByResolved.get(cluster.id) ?? 0));
+  }
+
+  const order: DisplayCluster[] = [...live.values()]
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      color: clusterColor(t.colorIndex),
+      count: countByTopic.get(t.id) ?? 0,
+      colorIndex: t.colorIndex,
+    }))
+    .filter((t) => t.count > 0)
+    .sort((a, b) => a.colorIndex - b.colorIndex);
+  const otherCount = countByTopic.get(OTHER_TOPIC.id) ?? 0;
+  // 10 は buildDisplayClusters と同じ番兵（「その他」を常に最後に積む）
+  if (otherCount > 0) order.push({ ...OTHER_TOPIC, count: otherCount, colorIndex: 10 });
+
+  return {
+    display: {
+      order,
+      toDisplayId: (rawClusterId) => {
+        const resolved = resolveClusterId(rawClusterId, clusters);
+        return resolved ? (topicOf.get(resolved)?.id ?? null) : null;
+      },
+    },
+    topicOf,
+  };
+}
+
 /** ビン1つ分を表示用クラスタ単位に再集計したセグメント。件数0のクラスタは含めない。 */
 export function binSegments(
   bin: TimelineBin,
@@ -303,12 +368,15 @@ export type ViewNote = {
   adminInfo: { relevance: number; excludeReason: string | null } | null;
   /** Searchlight バッジ（Note からそのまま透過）。マッチした時のみ存在。 */
   searchlight?: SearchlightBadge;
+  /** 所属する話題（話題を持たないクラスタは「その他」）。話題単位で表示しないときと未分類は null。 */
+  topic: TopicRef | null;
 };
 
 export function toViewNotes(
   notes: readonly Note[],
   clusters: readonly Cluster[],
   showAdminInfo: boolean,
+  topicOf?: ReadonlyMap<string, TopicRef>,
 ): ViewNote[] {
   const lookup = clusterLookup(clusters);
   return notes.map((n) => {
@@ -327,6 +395,7 @@ export function toViewNotes(
       adminInfo:
         showAdminInfo && n.excluded ? { relevance: n.relevance, excludeReason: n.excludeReason } : null,
       searchlight: n.searchlight,
+      topic: resolvedId ? (topicOf?.get(resolvedId) ?? null) : null,
     };
   });
 }
