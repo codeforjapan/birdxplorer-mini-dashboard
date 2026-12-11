@@ -47,6 +47,11 @@ export function safeIsMonitoringEnded(cfg: PublicTenantConfig, now: number = Dat
   return isTenantMonitoringEnded(cfg, now);
 }
 
+/** Searchlight を設定した事例は同期前の0件でも出す（これから入るため）。設定が無くてもデータがあれば出す */
+export function showOtherTab(cfg: Pick<PublicTenantConfig, "hasSearchlight">, crossPostCount: number): boolean {
+  return cfg.hasSearchlight || crossPostCount > 0;
+}
+
 /** 収集終了メッセージに使う日付ラベル。終了日を表示文言に埋め込む唯一の場所。 */
 export function safeMonitoringEndedLabel(cfg: PublicTenantConfig): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(cfg.monitorEndDate) ? jstDateLabel(cfg.monitorEndDate) : null;

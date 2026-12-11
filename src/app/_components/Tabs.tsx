@@ -14,9 +14,11 @@ export function Tabs({
 }: {
   initialTab: "x" | "other";
   xPanel: React.ReactNode;
-  otherPanel: React.ReactNode;
+  /** null ならタブ列を出さず X だけを描く */
+  otherPanel: React.ReactNode | null;
 }) {
-  const [active, setActive] = useState<"x" | "other">(initialTab);
+  const [active, setActive] = useState<"x" | "other">(otherPanel === null ? "x" : initialTab);
+  if (otherPanel === null) return xPanel;
 
   const select = (tab: "x" | "other") => {
     setActive(tab);

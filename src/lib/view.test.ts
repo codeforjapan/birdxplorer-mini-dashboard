@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clusterColor, OTHER_CLUSTER_COLOR, OTHER_CLUSTER_ID } from "./constants";
 import type { Cluster, CrossPost, Note, Topic } from "./types";
-import { buildTopicDisplay, crossChartAxis, toViewNotes } from "./view";
+import { buildTopicDisplay, crossChartAxis, showOtherTab, toViewNotes } from "./view";
 
 function post(publishedAt: number): CrossPost {
   return {
@@ -112,5 +112,19 @@ describe("buildTopicDisplay", () => {
   it("件数0の話題は凡例に出さない", () => {
     const { display } = buildTopicDisplay([note("1", "b")], clusters, topics);
     expect(display.order.map((t) => t.id)).toEqual(["t_001"]);
+  });
+});
+
+describe("showOtherTab", () => {
+  it("Searchlight の設定があれば、まだ同期前で0件でも出す", () => {
+    expect(showOtherTab({ hasSearchlight: true }, 0)).toBe(true);
+  });
+
+  it("設定が無くても、取り込んだデータがあれば出す", () => {
+    expect(showOtherTab({ hasSearchlight: false }, 1)).toBe(true);
+  });
+
+  it("設定もデータも無ければ出さない", () => {
+    expect(showOtherTab({ hasSearchlight: false }, 0)).toBe(false);
   });
 });

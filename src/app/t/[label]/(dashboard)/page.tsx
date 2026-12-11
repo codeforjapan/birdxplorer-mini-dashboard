@@ -14,6 +14,7 @@ import {
   peakBinIndex,
   safeIsMonitoringEnded,
   safeMonitoringEndedLabel,
+  showOtherTab,
   toChartBins,
   toViewNotes,
   visibleNotes,
@@ -95,6 +96,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
 
   const notes = notesFile?.notes ?? [];
   const clusters = clustersFile?.clusters ?? [];
+  const crossPosts = crossPostsFile?.posts ?? [];
   const timeline: TimelineFile = timelineFile ?? {
     generatedAt: now,
     binMinutes: config.binMinutes,
@@ -173,9 +175,9 @@ export default async function Page({ params, searchParams }: { params: Params; s
           </div>
         }
         otherPanel={
-          crossPostsFile && crossPostsFile.posts.length > 0 ? (
+          !showOtherTab(config, crossPosts.length) ? null : crossPosts.length > 0 ? (
             <CrossPlatformTab
-              posts={crossPostsFile.posts}
+              posts={crossPosts}
               axis={crossAxis}
               binMinutes={timeline.binMinutes}
               keyMoments={config.keyMoments}
