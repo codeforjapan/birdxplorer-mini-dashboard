@@ -1,8 +1,9 @@
 import type { DisplayCluster } from "@/lib/view";
 
 /**
- * 凡例チップ(design.md §6.4)。クリックで該当クラスタを強調し、他クラスタをグラフ上で
- * 不透明度12%に落とす。色だけを情報の担い手にしないよう、常にクラスタ名をテキストで併記する(§10)。
+ * 凡例チップ(design.md §6.4)。話題（話題の仕分けが無い事例ではクラスタ）を並べる。
+ * クリックで該当項目を強調し、他をグラフ上で減光する。色だけを情報の担い手にしないよう、
+ * 常に名前をテキストで併記する(§10)。
  */
 export function Legend({
   legend,
@@ -14,7 +15,7 @@ export function Legend({
   onToggle: (id: string) => void;
 }) {
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="クラスタの凡例。クリックで強調表示を切り替えられます。">
+    <ul className="flex flex-wrap gap-1.5" aria-label="凡例。クリックで強調表示を切り替えられます。">
       {legend.map((c) => {
         const isSelected = highlightedClusterId === c.id;
         const isDimmed = highlightedClusterId !== null && !isSelected;

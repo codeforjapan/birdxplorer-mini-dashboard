@@ -9,6 +9,7 @@ import type {
   NotesFile,
   TimelineBin,
   TimelineFile,
+  Topic,
 } from "./types";
 
 /**
@@ -422,6 +423,20 @@ export function generateMock(cfg: PublicTenantConfig): MockData {
     topicId: null,
   });
 
+  // ── 話題 ──
+  // 話題を持たないクラスタ（その他）と、吸収済みクラスタが古い話題を指したままの状態も再現する
+  const topics: Topic[] = [
+    { id: "t_001", name: "ライフライン・避難", members: ["c_001", "c_002", "c_007"] },
+    { id: "t_002", name: "根拠のない噂", members: ["c_003", "c_004"] },
+    { id: "t_003", name: "詐欺・不審な誘導", members: ["c_005", "c_011"] },
+    { id: "t_004", name: "映像・画像の誤認", members: ["c_006", "c_012"] },
+  ].map((t, i) => {
+    for (const c of clusters) if (t.members.includes(c.id)) c.topicId = t.id;
+    return { id: t.id, name: t.name, description: "", colorIndex: i, createdAt: monitorStartAt, retiredAt: null };
+  });
+  const merged = clusters.find((c) => c.id === mergedClusterId);
+  if (merged) merged.topicId = "t_002";
+
   // ── ノート ──
   const notes: Note[] = [];
   let noteSeq = 1;
@@ -511,7 +526,7 @@ export function generateMock(cfg: PublicTenantConfig): MockData {
 
   return {
     notes: { generatedAt, notes },
-    clusters: { generatedAt, clusters },
+    clusters: { generatedAt, clusters, topics },
     timeline: { generatedAt, binMinutes, bins },
     report,
     crossPosts: mockCrossPosts(generatedAt),

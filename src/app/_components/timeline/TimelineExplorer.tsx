@@ -22,6 +22,7 @@ export function TimelineExplorer({
   bins,
   legend,
   notes,
+  byTopic,
   binMinutes,
   keyMoments,
   initialSelectedIndex,
@@ -29,6 +30,8 @@ export function TimelineExplorer({
   bins: ChartBin[];
   legend: DisplayCluster[];
   notes: ViewNote[];
+  /** 凡例が話題単位か。話題単位なら凡例のクリックで Note 一覧も絞り込む */
+  byTopic: boolean;
   binMinutes: number;
   keyMoments: readonly KeyMoment[];
   initialSelectedIndex: number;
@@ -94,7 +97,13 @@ export function TimelineExplorer({
         />
       )}
 
-      <ClusterNoteList notes={notes} />
+      <ClusterNoteList
+        notes={notes}
+        legend={legend}
+        byTopic={byTopic}
+        selectedTopicId={highlightedClusterId}
+        onClearTopic={() => setHighlightedClusterId(null)}
+      />
     </div>
   );
 }

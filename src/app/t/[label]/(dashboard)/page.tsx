@@ -8,6 +8,7 @@ import type { ClustersFile, CrossPostsFile, NotesFile, TimelineFile } from "@/li
 import {
   buildAllDisplayClusters,
   buildDisplayClusters,
+  buildTopicDisplay,
   computeStatCards,
   nowMs,
   peakBinIndex,
@@ -103,7 +104,10 @@ export default async function Page({ params, searchParams }: { params: Params; s
   // グラフ・凡例・統計カードは常に「除外を除いた」件数で組み立てる(公開向けの正式な数値)。
   // showExcluded はノート単位の閲覧(詳細パネル)にのみ影響する管理ビュー。
   const nonExcluded = notes.filter((n) => !n.excluded);
-  const display = buildDisplayClusters(nonExcluded, clusters);
+  // 話題の仕分け（spec.md §4 Stage 3b）があれば凡例・グラフを話題単位で描く。まだ無い事例はクラスタ単位のまま
+  const topics = (clustersFile?.topics ?? []).filter((t) => t.retiredAt === null);
+  const topicView = topics.length > 0 ? buildTopicDisplay(nonExcluded, clusters, topics) : null;
+  const display = topicView?.display ?? buildDisplayClusters(nonExcluded, clusters);
   const chartBins = toChartBins(timeline.bins, display);
   // 他プラットフォームのチャートを X タイムラインと同じ時間軸に揃えるための共通軸。
   // timeline.bins は連続ビンなので、その先頭・本数・刻み幅がそのまま軸になる。
@@ -117,7 +121,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const allClusters = buildAllDisplayClusters(nonExcluded, clusters);
   const stats = computeStatCards(notes, display, timeline, showExcluded);
 
-  const panelNotes = toViewNotes(visibleNotes(notes, showExcluded), clusters, showExcluded);
+  const panelNotes = toViewNotes(visibleNotes(notes, showExcluded), clusters, showExcluded, topicView?.topicOf);
 
   const generatedAt = timelineFile?.generatedAt ?? notesFile?.generatedAt ?? null;
   const periodLabel =
@@ -141,12 +145,18 @@ export default async function Page({ params, searchParams }: { params: Params; s
           <div className="flex flex-col gap-8">
             <div>
               {fetchFailed && <FetchFailureNotice asOfLabel={hhmm(now)} />}
-              <StatCards stats={stats} binMinutes={timeline.binMinutes} config={config} />
+              <StatCards
+                stats={stats}
+                binMinutes={timeline.binMinutes}
+                config={config}
+                largestLabel={topicView ? "最大の話題" : "最大クラスタ"}
+              />
             </div>
             <TimelineExplorer
               bins={chartBins}
               legend={display.order}
               notes={panelNotes}
+              byTopic={topicView !== null}
               binMinutes={timeline.binMinutes}
               keyMoments={config.keyMoments}
               initialSelectedIndex={peakBinIndex(timeline.bins)}
