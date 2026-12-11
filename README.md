@@ -30,6 +30,7 @@ BirdXplorer REST API
        └─ Blob へスナップショット書き出し
 
   └─ /api/cron/recluster        (6時間ごと) LLM③ クラスタのマージ・リネーム
+  └─ /api/cron/topics           (6時間ごと) LLM③b クラスタを最大8個の話題に仕分け（表示用）
   └─ /api/cron/refresh-status   (毎時) 評価状態の再取得（LLM不使用）
   └─ /api/cron/report           (毎日15:00 JST) LLM④⑤ 日次ダイジェスト＋累積レポート
   └─ /api/cron/searchlight-sync (任意。30分ごと) Searchlight insight の取り込み

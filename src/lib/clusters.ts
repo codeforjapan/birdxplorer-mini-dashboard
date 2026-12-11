@@ -87,5 +87,6 @@ export function createCluster(
     createdAt: now,
     aliasOf: null,
     namedNoteCount: null,
+    topicId: null,
   };
 }

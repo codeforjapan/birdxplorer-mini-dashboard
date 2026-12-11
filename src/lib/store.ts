@@ -13,6 +13,7 @@ import type {
   SearchlightBadge,
   TimelineBin,
   TimelineFile,
+  Topic,
 } from "./types";
 import type { NoteStatusRefresh } from "./birdxplorer";
 import type { TenantConfig } from "./tenant/types";
@@ -58,6 +59,16 @@ type ClusterRow = {
   created_at: string | number;
   alias_of: string | null;
   named_note_count: number | null;
+  topic_id: string | null;
+};
+
+type TopicRow = {
+  id: string;
+  name: string;
+  description: string;
+  color_index: number;
+  created_at: string | number;
+  retired_at: string | number | null;
 };
 
 // searchlight_cross_posts の行形（migrations/004_searchlight_cross_posts.sql と一致）。
@@ -112,6 +123,18 @@ function mapClusterRow(row: ClusterRow): Cluster {
     createdAt: bigintToNumber(row.created_at),
     aliasOf: row.alias_of,
     namedNoteCount: row.named_note_count,
+    topicId: row.topic_id,
+  };
+}
+
+function mapTopicRow(row: TopicRow): Topic {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    colorIndex: row.color_index,
+    createdAt: bigintToNumber(row.created_at),
+    retiredAt: nullableBigintToNumber(row.retired_at),
   };
 }
 
@@ -153,6 +176,12 @@ export async function readClusters(tenantId: string): Promise<Cluster[]> {
   return rows.map((r) => mapClusterRow(r as unknown as ClusterRow));
 }
 
+/** 廃止したものも含む全話題。新しい ID の採番に廃止済みの ID も要るため。 */
+export async function readTopics(tenantId: string): Promise<Topic[]> {
+  const rows = await sql()`select * from topics where tenant_id = ${tenantId} order by created_at asc, id asc`;
+  return rows.map((r) => mapTopicRow(r as unknown as TopicRow));
+}
+
 /**
  * publishSnapshot 用に notes と clusters を同一スナップショットから読む。
  * 別々の SELECT で読むと、その間に ingest が新しいクラスタとそれを参照する
@@ -164,12 +193,14 @@ export async function readClusters(tenantId: string): Promise<Cluster[]> {
 async function readSnapshot(tenantId: string): Promise<{
   notes: Note[];
   clusters: Cluster[];
+  topics: Topic[];
   searchlight: Map<string, SearchlightBadge>;
   crossPosts: CrossPost[];
 }> {
-  const [clusterRows, noteRows, slRows, crossRows] = await sql().transaction(
+  const [clusterRows, topicRows, noteRows, slRows, crossRows] = await sql().transaction(
     (txn) => [
       txn`select * from clusters where tenant_id = ${tenantId}`,
+      txn`select * from topics where tenant_id = ${tenantId} and retired_at is null order by color_index asc`,
       txn`select * from notes where tenant_id = ${tenantId}`,
       txn`select * from searchlight_insights where tenant_id = ${tenantId}`,
       txn`select * from searchlight_cross_posts where tenant_id = ${tenantId}`,
@@ -183,6 +214,7 @@ async function readSnapshot(tenantId: string): Promise<{
   }
   return {
     clusters: clusterRows.map((r) => mapClusterRow(r as unknown as ClusterRow)),
+    topics: topicRows.map((r) => mapTopicRow(r as unknown as TopicRow)),
     notes: noteRows.map((r) => mapNoteRow(r as unknown as NoteRow)),
     searchlight,
     crossPosts: crossRows.map((r) => mapCrossRow(r as unknown as CrossPostRowDb)),
@@ -226,6 +258,38 @@ export async function upsertClusters(tenantId: string, clusters: readonly Cluste
       ),
     ),
   );
+}
+
+/**
+ * 話題の仕分けを保存する。話題（新規・改名・廃止）を先に書き、クラスタの topic_id をその後で
+ * 付け替える（clusters.topic_id の外部キーのため）。color_index と created_at は採番後に変えない。
+ *
+ * upsertClusters と同じ理由で1トランザクションにまとめる（公開スナップショットに、話題だけ
+ * 変わってクラスタの付け替えがまだの状態を見せない）。
+ */
+export async function saveTopicGrouping(
+  tenantId: string,
+  topics: readonly Topic[],
+  assignments: ReadonlyMap<string, string | null>,
+): Promise<void> {
+  if (topics.length === 0 && assignments.size === 0) return;
+
+  await sql().transaction((txn) => [
+    ...topics.map((t) =>
+      txn.query(
+        `insert into topics (id, name, description, color_index, created_at, retired_at, tenant_id)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (tenant_id, id) do update set
+           name = excluded.name,
+           description = excluded.description,
+           retired_at = excluded.retired_at`,
+        [t.id, t.name, t.description, t.colorIndex, t.createdAt, t.retiredAt, tenantId],
+      ),
+    ),
+    ...[...assignments].map(([clusterId, topicId]) =>
+      txn.query(`update clusters set topic_id = $1 where tenant_id = $2 and id = $3`, [topicId, tenantId, clusterId]),
+    ),
+  ]);
 }
 
 /**
@@ -517,7 +581,7 @@ export function buildTimeline(
  */
 export async function publishSnapshot(cfg: TenantConfig, now: number = Date.now()): Promise<void> {
   const PATH = tenantPaths(cfg.slug);
-  const { notes, clusters, searchlight, crossPosts } = await readSnapshot(cfg.slug);
+  const { notes, clusters, topics, searchlight, crossPosts } = await readSnapshot(cfg.slug);
 
   // tweet_id(=postId) がマッチしたノートだけ searchlight を付ける。未マッチは付けない
   // （＝ JSON 形は従来と不変。UI は searchlight があるノートだけチップを出す）。
@@ -530,7 +594,7 @@ export async function publishSnapshot(cfg: TenantConfig, now: number = Date.now(
         });
 
   const notesFile: NotesFile = { generatedAt: now, notes: notesWithBadges };
-  const clustersFile: ClustersFile = { generatedAt: now, clusters };
+  const clustersFile: ClustersFile = { generatedAt: now, clusters, topics };
 
   await writeJson(PATH.notes, notesFile);
   await writeJson(PATH.clusters, clustersFile);

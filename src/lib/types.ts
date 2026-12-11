@@ -89,6 +89,22 @@ export type Cluster = {
   aliasOf: string | null;
   /** recluster が最後に名前を確かめたときの件数。null は未記録。 */
   namedNoteCount: number | null;
+  /** 属する話題。null はその他（話題の仕分けがまだ・どの話題にも入らない）。 */
+  topicId: string | null;
+};
+
+/** クラスタの上にかぶせる表示用の仕分け（docs/spec.md §4 Stage 3b）。 */
+export type Topic = {
+  /** 永続ID ("t_001")。廃止しても使い回さない。 */
+  id: string;
+  name: string;
+  description: string;
+  /** パレット添字（0-7）。生きている話題どうしで重ならない。採番後は変更しない。 */
+  colorIndex: number;
+  /** epoch ms */
+  createdAt: number;
+  /** 廃止した時刻。null は生きている話題。 */
+  retiredAt: number | null;
 };
 
 /** タイムラインのビン1つ分の集計。 */
@@ -113,6 +129,8 @@ export type NotesFile = {
 export type ClustersFile = {
   generatedAt: number;
   clusters: Cluster[];
+  /** 生きている話題だけ。話題の仕分けを入れる前のスナップショットには無い。 */
+  topics?: Topic[];
 };
 
 export type TimelineFile = {
@@ -178,6 +196,7 @@ export type CrossPostsFile = {
 export type JobName =
   | "ingest"
   | "recluster"
+  | "topics"
   | "refresh-status"
   | "report"
   | "reclassify"

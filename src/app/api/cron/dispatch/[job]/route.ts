@@ -17,6 +17,7 @@ export const maxDuration = 300;
 const DISPATCH_JOBS = [
   "ingest",
   "recluster",
+  "topics",
   "refresh-status",
   "report",
   "searchlight-sync",
