@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { TENANT_INDEX_PATH, tenantPaths } from "./blob";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const blob = vi.hoisted(() => ({
+  list: vi.fn(async ({ prefix }: { prefix: string }) => ({
+    blobs: [{ pathname: prefix, url: `https://blob.example/${prefix}` }],
+  })),
+}));
+vi.mock("@vercel/blob", () => blob);
+
+import { readSnapshotJson, TENANT_INDEX_PATH, tenantPaths } from "./blob";
 
 describe("tenantPaths", () => {
   it("事例ごとの接頭辞つきパスを返す", () => {
@@ -28,5 +36,22 @@ describe("tenantPaths", () => {
 
   it("事例一覧のパスは固定", () => {
     expect(TENANT_INDEX_PATH).toBe("tenants/index.json");
+  });
+});
+
+describe("readSnapshotJson", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("Next のデータキャッシュを通さずに読む（2MB を超えると保存できず古い版が残り続けるため）", async () => {
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "test-token");
+    vi.stubEnv("DATABASE_URL", "postgres://test");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ posts: [] })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(readSnapshotJson("tenants/a/data/cross-posts.json")).resolves.toEqual({ posts: [] });
+    expect(fetchMock).toHaveBeenCalledWith("https://blob.example/tenants/a/data/cross-posts.json", { cache: "no-store" });
   });
 });

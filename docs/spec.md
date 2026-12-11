@@ -82,7 +82,7 @@
 │    Blob reports/ 配下に書き出し             │
 └─────────────────────────────────────────────┘
 
-[Frontend] Blob の JSON を fetch（ISR revalidate 600s）
+[Frontend] Blob の JSON を fetch（トップページは Next のデータキャッシュを通さない。日次レポートは ISR revalidate）
 ```
 
 ### 2.2 Cron 設定
@@ -332,7 +332,7 @@ Blob store は **public アクセス**で作成する必要がある。アクセ
 
 日次ダイジェストは確定後に書き換えない。累積レポートが継ぎ足しで劣化しても、一次記録はここに残る。永続URL `/report/2026-07-29` として公開する。
 
-Blob を残す理由は2つある。ISR との組み合わせで静的配信できるため安価かつ高速であること、そして**運用終了後に Neon を停止してもサイトが静的アーカイブとして生き続ける**こと。
+Blob を残す理由は2つある。CDN から配れるため安価かつ高速であること（日次レポートは ISR で静的配信し、トップページは Blob CDN から読む動的なページ）、そして**運用終了後に Neon を停止してもサイトが静的アーカイブとして生き続ける**こと。
 
 ### 5.3 Blob を真実にできない理由（実地確認済み）
 
@@ -405,8 +405,10 @@ type Topic = {
 
 デザインの詳細は `docs/design.md` を参照。データ供給に関する要件のみここに記す。
 
-- Blob の3ファイル（`notes` / `timeline` / `clusters`）と Markdown 2種を fetch
-- ISR、`revalidate: 600`（10分）
+- Blob の4ファイル（`notes` / `timeline` / `clusters` / `cross-posts`）と Markdown 2種を fetch
+- トップページは JSON 4種を Next のデータキャッシュを通さずに読み（`cache: "no-store"`）、鮮度は Blob CDN に任せる（上書きは最大60秒で伝わる。§5.3）。データキャッシュは 2MB を超える応答を保存できず、小さいうちに入った古い版が再検証のたびに置き換えに失敗して残り続けるため
+- 日次レポートのページ（ISR）は `notes` / `clusters` を今もデータキャッシュ経由で読んでおり、同じ問題が残る（no-store は再生成時に DYNAMIC_SERVER_USAGE になるため使えない。issue #30）
+- Markdown は `revalidate: 600`（10分）
 - クラスタ定義は `clusters.json` から動的に構築する（ハードコード禁止）
 - 除外ノートは既定で非表示。`?showExcluded=1` で閲覧できる管理ビューを用意
 - レポートは Markdown をレンダリング。冒頭に生成時刻と「AI生成」の明示を固定表示
