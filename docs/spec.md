@@ -41,7 +41,7 @@
 | 分類方式 | LLMによる動的クラスタ発見（固定タクソノミーなし） |
 | クラスタ安定化 | 毎回の増分割当 ＋ **6時間ごと**の全件再編成 |
 | 関連性フィルタ | LLMがスコア0-100を付与。**閾値60未満を除外**（ソフト除外）。評価軸は「今回の熊本地震に関係するか」であり、除外は"明確に無関係"な話題のみ（訂正の形でない地震関連情報も対象）（§4 Stage 1） |
-| LLM | OpenRouter 経由の `google/gemini-2.5-flash-lite`（Google 直配信・structured outputs 対応・GA 済み。preview 系IDは無人運用中に消える恐れがあるため使わない）。recluster の統合だけ `google/gemini-3.8-flash`（§4 Stage 3） |
+| LLM | OpenRouter 経由の `google/gemini-2.5-flash-lite`（Google 直配信・structured outputs 対応・GA 済み。preview 系IDは無人運用中に消える恐れがあるため使わない）。recluster の統合と話題の仕分けだけ `google/gemini-3.8-flash`（§4 Stage 3・3b） |
 | レポート | 全自動生成・人手の確認なし・「AI生成」ラベル常時表示 |
 | レポート更新 | 毎日 **15:00 JST**。日次ダイジェスト ＋ 累積レポートへの継ぎ足し |
 | 公開範囲 | 完全公開 |
@@ -94,11 +94,12 @@ Vercel Pro のため分間隔の発火が可能。cron 定義は **UTC 指定**�
 | `ingest` | `*/10 * * * *` | 10分ごと |
 | `recluster` | `5 */6 * * *` | 6時間ごとの5分（統合は1回2〜3セントかかり、少しずつしか進まないため） |
 | `refresh-status` | `35 * * * *` | 毎時35分（recluster と衝突させない） |
+| `topics` | `40 */6 * * *` | 6時間ごとの40分（recluster の統合・改名の後に仕分ける。refresh-status とも分をずらす。§4 Stage 3b） |
 | `report` | `0 6 * * *` | 15:00 JST |
 
-> v2: 上表の4ジョブは `vercel.json` では `/api/cron/dispatch/{job}` を叩く形に変わった（ingest は `*/2`、Searchlight 系の2ジョブが追加）。振り分けと時間差は v2 の改訂を参照。
+> v2: 上表のジョブは `vercel.json` では `/api/cron/dispatch/{job}` を叩く形に変わった（ingest は `*/2`、Searchlight 系の2ジョブが追加）。振り分けと時間差は v2 の改訂を参照。
 
-**HTTP メソッドは `GET`。** Vercel cron は登録した path を GET で叩き、メソッドは指定できない。ルートハンドラが `POST` しか公開していないと 405 が返り、ジョブは一度も発火しない（v1.1 で修正）。4ルートとも `GET` を本体とし、手動実行・デバッグ用に `POST` を同じ処理へ割り当てている。
+**HTTP メソッドは `GET`。** Vercel cron は登録した path を GET で叩き、メソッドは指定できない。ルートハンドラが `POST` しか公開していないと 405 が返り、ジョブは一度も発火しない（v1.1 で修正）。各ルートとも `GET` を本体とし、手動実行・デバッグ用に `POST` を同じ処理へ割り当てている。
 
 全エンドポイントは `Authorization: Bearer ${CRON_SECRET}` で保護し、Vercel cron 以外からの実行を弾く。Vercel は `CRON_SECRET` 環境変数が設定されていれば cron リクエストにこのヘッダを自動で付与する。手動実行は次のようにする。
 
@@ -250,6 +251,25 @@ out: { noteId, clusterId } | { noteId, newCluster: { name, description } }
 
 **クラスタIDは永続**。マージ時も元IDを削除せず `aliasOf` を設定する。IDを振り直すと時系列グラフの色分けが毎回ジャンプして履歴が読めなくなる。
 
+### Stage 3b — 話題の仕分け（6時間ごと。recluster の35分後）
+
+```
+in : 前回の話題（id・名前・説明）+ ノートのある全クラスタの id・名前・説明・件数・今の話題・ノート2件の冒頭120字
+out: { topics: [{ id | null, name, description, cluster_ids }], other_cluster_ids }
+```
+
+クラスタは誤情報の型や個別の噂の単位で細かく分かれ、上位8本＋その他の凡例ではその他が半分近くを占める（2026-12 の熊本 43%・沖縄 53%）。そこでクラスタの上に最大8個の**話題**をかぶせ、凡例と時系列グラフを話題単位で描くための材料として公開データに載せる（画面の切り替えは `docs/design.md` の改訂と合わせて行う）。ノートとクラスタのラベルは書き換えない表示用の仕分けで、画面が話題を使わなければクラスタ単位の表示に戻る（`topics` の行は外部キーで参照されるので消さない）。recluster とは別のジョブ（`topics`）にしている。recluster は統合と改名で関数の実行時間の上限の大半を使うため。
+
+- **話題を揺らさない**: 前回の話題を渡して、中身が同じなら同じ ID と名前を使わせる。前回の話題があるとき、1回に新しく作る話題・廃止する話題がそれぞれ2個を超えたら、仕分け全体を捨てて前回のままにする。一部だけ採ると、どの話題が残るかがモデルの出力順で決まり、かえって揺れるため
+- **上限と下限**: 生きている話題は件数の多い順に8個まで（パレットの色数）。全体が200件以上なら、2%未満の話題は作らずその他に入れる
+- **色**: 話題を作るときに、生きている話題が使っていない番号（0-7）の小さい順に選び、以後変えない。生きている話題どうしで色は重ならない
+- **名前**: 20文字以内。凡例とノートのバッジに「話題 › クラスタ」で並べるため。超えた・空の名前は、既存の話題なら前回の名前のまま、新しい話題なら作らない
+- **入らないクラスタ**: `other_cluster_ids` に入れたものはその他。どこにも出てこないクラスタは前回の話題のまま（その話題が残る場合）。仕分けの合間に Stage 2 が作ったクラスタは、次の仕分けまでその他に入る
+- **ID は永続**: 話題の行は消さず、廃止は `retired_at` を立てる。ID は廃止済みも含めた最大の番号の次から振る
+- 問い合わせが失敗した回・捨てた回は何も書かない。統合と同じ上位モデル（`MERGE_MODEL`）を使う
+- 遡り分類中と直近の ingest が失敗している間は仕分けない（recluster と同じ `isBackfilling`。§11-5）。古いノートだけで最初の話題を作ると、1回の変化量の上限のせいで偏った構成が何日も残るため
+- 捨てた回が続くと、その間に増えたクラスタはその他のままになる。`job_runs` の `topics` の stats が `rejected: 1` を続けていないかで確かめる（理由は関数のログに出る）
+
 ### Stage 4 — 日次ダイジェスト（15:00 JST）
 
 過去24時間（前日15:00〜当日15:00）のノートとクラスタから Markdown を生成。**確定後はイミュータブル**。
@@ -279,7 +299,8 @@ out: { noteId, clusterId } | { noteId, newCluster: { name, description } }
 | テーブル | 内容 |
 |---|---|
 | `notes` | 全ノート（除外分を含む）。`note_id` を主キーとし、**重複排除は主キー制約が担う** |
-| `clusters` | クラスタ定義。行は削除せず、マージ時は `alias_of` を立てる |
+| `clusters` | クラスタ定義。行は削除せず、マージ時は `alias_of` を立てる。`topic_id` は属する話題（null はその他） |
+| `topics` | 話題（Stage 3b）。行は削除せず、廃止は `retired_at` を立てる |
 | `app_state` | 小さな状態の汎用置き場。現時点で利用中のキーは無い（旧 `cursor:last_note_created_at` は §3.2 のとおり廃止） |
 | `retry_queue` | LLM出力のパース失敗ノートの再試行キュー（`attempts` で試行回数を保持） |
 | `job_runs` | 各ジョブの最終実行時刻・処理件数・エラー |
@@ -301,7 +322,7 @@ Blob store は **public アクセス**で作成する必要がある。アクセ
 |---|---|---|
 | `data/notes.json` | 全ノート（除外分を含む） | 10分 |
 | `data/timeline.json` | 30分ビン集計（フロント用に事前計算） | 10分 |
-| `data/clusters.json` | クラスタ定義 | 10分 |
+| `data/clusters.json` | クラスタ定義と、生きている話題（`topics`。Stage 3b より前のスナップショットには無い） | 10分 |
 | `reports/daily/YYYY-MM-DD.md` | 日次ダイジェスト（**イミュータブル**） | 日次 |
 | `reports/cumulative.md` | 累積レポート（上書き） | 日次 |
 
@@ -362,6 +383,17 @@ type Cluster = {
   colorIndex: number;         // パレット添字（0-9）
   createdAt: number;
   aliasOf: string | null;     // マージ先
+  namedNoteCount: number | null; // recluster が最後に名前を確かめたときの件数
+  topicId: string | null;     // 属する話題（null はその他）
+};
+
+type Topic = {
+  id: string;                 // 永続 ("t_001")
+  name: string;
+  description: string;
+  colorIndex: number;         // パレット添字（0-7）。生きている話題どうしで重ならない
+  createdAt: number;
+  retiredAt: number | null;   // 廃止した時刻
 };
 ```
 

@@ -4,6 +4,7 @@ import type { TenantConfig, TenantSettings, TenantTypeId } from "../tenant/types
 import { buildAssignSystemPrompt } from "./assign";
 import { buildMergeSystemPrompt, buildRenameSystemPrompt } from "./recluster";
 import { buildRelevanceSystemPrompt } from "./relevance";
+import { buildTopicSystemPrompt } from "./topics";
 import { buildCumulativeSystemPrompt, buildDigestSystemPrompt } from "./report";
 
 const S: TenantSettings = {
@@ -104,10 +105,13 @@ describe("固有名詞のハードコード禁止", () => {
         buildAssignSystemPrompt(cfg),
         buildMergeSystemPrompt(cfg),
         buildRenameSystemPrompt(cfg),
+        buildTopicSystemPrompt(cfg),
         buildDigestSystemPrompt(cfg),
         buildCumulativeSystemPrompt(cfg),
       ];
       for (const p of prompts) expect(p).not.toContain("熊本");
+      // 話題の仕分けは型ごとの例を持たない。災害型の言葉が選挙型に混ざらないように
+      expect(buildTopicSystemPrompt(cfg)).not.toContain("地震");
     });
   }
 

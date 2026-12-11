@@ -407,6 +407,7 @@ export function generateMock(cfg: PublicTenantConfig): MockData {
     createdAt: monitorStartAt,
     aliasOf: null,
     namedNoteCount: null,
+    topicId: null,
   }));
   // 1件をマージ済みにして alias 解決の経路を再現する(id は既存と衝突しない末尾番号)。
   const mergedClusterId = `c_${String(CLUSTER_SEEDS.length + 1).padStart(3, "0")}`;
@@ -418,6 +419,7 @@ export function generateMock(cfg: PublicTenantConfig): MockData {
     createdAt: monitorStartAt,
     aliasOf: "c_006",
     namedNoteCount: null,
+    topicId: null,
   });
 
   // ── ノート ──

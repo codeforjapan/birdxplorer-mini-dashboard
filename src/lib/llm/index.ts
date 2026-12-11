@@ -17,5 +17,6 @@ export {
   type ReportCluster,
 } from "./contract";
 export { type MergeCandidate, planMerge, planRename } from "./recluster";
+export { planTopics, type TopicCandidate, type TopicGrouping, type TopicPlanResult } from "./topics";
 export { writeCumulativeReport, writeDailyDigest } from "./report";
 export { judgeRelevance, scoreRelevance } from "./relevance";

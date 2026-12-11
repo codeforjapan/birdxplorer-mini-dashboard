@@ -246,6 +246,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("tenant repo（実 DB）", () =>
         await db.sql()`delete from notes where tenant_id = ${slug}`;
         await db.sql()`delete from job_runs where tenant_id = ${slug}`;
         await db.sql()`delete from clusters where tenant_id = ${slug}`;
+        await db.sql()`delete from topics where tenant_id = ${slug}`;
         await db.sql()`delete from tenants where slug = ${slug}`;
       }
     };
@@ -254,8 +255,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("tenant repo（実 DB）", () =>
       await repo.upsertTenant({ ...rec, settings: { ...settings, hostLabel: "repo-label" } });
       await repo.markSearchlightStopped("repo-test", 12345);
       await db.sql()`
-        insert into clusters (tenant_id, id, name, description, color_index, created_at, alias_of) values
-        ('repo-test', 'c_001', 'A', '', 0, 1, null), ('repo-test', 'c_002', 'B', '', 1, 2, 'c_001')`;
+        insert into topics (tenant_id, id, name, description, color_index, created_at) values
+        ('repo-test', 't_001', '話題', '', 0, 1)`;
+      await db.sql()`
+        insert into clusters (tenant_id, id, name, description, color_index, created_at, alias_of, topic_id) values
+        ('repo-test', 'c_001', 'A', '', 0, 1, null, 't_001'), ('repo-test', 'c_002', 'B', '', 1, 2, 'c_001', null)`;
       await db.sql()`
         insert into notes (tenant_id, note_id, post_id, created_at, summary, post_url, status_refreshed_at,
           relevance, excluded, cluster_id, classified_at, classifier_version)
@@ -277,6 +281,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("tenant repo（実 DB）", () =>
       expect(Object.values(await repo.countTenantData("repo-test")).every((n) => n === 0)).toBe(true);
       const [note] = await db.sql()`select cluster_id from notes where tenant_id = 'repo-new'`;
       expect(note?.cluster_id).toBe("c_002");
+      const [c1] = await db.sql()`select topic_id from clusters where tenant_id = 'repo-new' and id = 'c_001'`;
+      expect(c1?.topic_id).toBe("t_001");
     } finally {
       await cleanup();
     }

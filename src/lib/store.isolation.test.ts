@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CrossPostRow, SearchlightInsightRow } from "./searchlight";
-import type { Cluster, JobRun, Note } from "./types";
+import type { Cluster, JobRun, Note, Topic } from "./types";
 import type { TenantSettings } from "./tenant/types";
 
 const settingsFor = (slug: string): TenantSettings => ({
@@ -36,6 +36,7 @@ const cluster = (name: string): Cluster => ({
   createdAt: 1_000,
   aliasOf: null,
   namedNoteCount: null,
+  topicId: null,
 });
 
 const note = (over: Partial<Note>): Note => ({
@@ -130,6 +131,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("事例間のデータ分離（�
     for (const table of [
       "notes",
       "clusters",
+      "topics",
       "retry_queue",
       "job_runs",
       "app_state",
@@ -162,6 +164,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("事例間のデータ分離（�
     const cb = (await store.readClusters("iso-b")).find((c) => c.id === "c1");
     expect(ca?.name).toBe("A のクラスタ");
     expect(cb?.name).toBe("B のクラスタ");
+  });
+
+  it("話題の仕分けは事例ごとに独立し、クラスタの upsert で付け替えが消えない", async () => {
+    const topic = (name: string, over: Partial<Topic> = {}): Topic => ({
+      id: "t_001",
+      name,
+      description: "",
+      colorIndex: 0,
+      createdAt: 1,
+      retiredAt: null,
+      ...over,
+    });
+    await store.upsertClusters("iso-a", [cluster("A のクラスタ")]);
+    await store.upsertClusters("iso-b", [cluster("B のクラスタ")]);
+    await store.saveTopicGrouping("iso-a", [topic("A の話題")], new Map([["c1", "t_001"]]));
+    await store.saveTopicGrouping("iso-b", [topic("B の話題")], new Map([["c1", "t_001"]]));
+    // 改名と廃止。color_index と created_at は採番後に変えない
+    await store.saveTopicGrouping("iso-b", [topic("B の新しい名前", { colorIndex: 5, createdAt: 9, retiredAt: 7 })], new Map([["c1", null]]));
+    // recluster の改名は topic_id に触れない
+    await store.upsertClusters("iso-a", [cluster("A の新しいクラスタ名")]);
+
+    expect(await store.readTopics("iso-a")).toEqual([topic("A の話題")]);
+    expect(await store.readTopics("iso-b")).toEqual([topic("B の新しい名前", { retiredAt: 7 })]);
+    expect((await store.readClusters("iso-a"))[0].topicId).toBe("t_001");
+    expect((await store.readClusters("iso-b"))[0].topicId).toBeNull();
   });
 
   it("applyStatusRefresh は他の事例の行を更新しない", async () => {

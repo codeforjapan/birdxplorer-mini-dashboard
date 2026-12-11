@@ -228,8 +228,9 @@ export async function markSearchlightStopped(slug: string, at: number): Promise<
     where slug = ${slug}`;
 }
 
-/** tenant_id を持つテーブル。外部キー（notes → clusters）の参照先を先に書き、消すときは逆順にする */
+/** tenant_id を持つテーブル。外部キー（clusters → topics、notes → clusters）の参照先を先に書き、消すときは逆順にする */
 const TENANT_DATA_TABLES = [
+  "topics",
   "clusters",
   "notes",
   "retry_queue",

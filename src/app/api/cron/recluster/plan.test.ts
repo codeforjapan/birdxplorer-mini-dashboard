@@ -61,6 +61,7 @@ const cluster = (id: string, over: Partial<Cluster> = {}): Cluster => ({
   createdAt: 0,
   aliasOf: null,
   namedNoteCount: null,
+  topicId: null,
   ...over,
 });
 
