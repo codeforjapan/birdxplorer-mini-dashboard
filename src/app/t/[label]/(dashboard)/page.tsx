@@ -129,6 +129,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const periodLabel =
     timeline.bins.length > 0 ? `${mmddhhmm(timeline.bins[0].startAt)}〜` : "収集準備中";
   const monitoringEnded = safeIsMonitoringEnded(config, now);
+  const hasOtherTab = showOtherTab(config, crossPostsFile);
 
   return (
     <div className="mx-auto flex w-full max-w-[1024px] flex-1 flex-col gap-8 px-4 py-8 sm:px-6">
@@ -175,18 +176,20 @@ export default async function Page({ params, searchParams }: { params: Params; s
           </div>
         }
         otherPanel={
-          !showOtherTab(config, crossPostsFile ? crossPosts.length : null) ? null : crossPosts.length > 0 ? (
-            <CrossPlatformTab
-              posts={crossPosts}
-              axis={crossAxis}
-              binMinutes={timeline.binMinutes}
-              keyMoments={config.keyMoments}
-            />
-          ) : (
-            <p className="rounded-xl border border-line bg-card p-4 text-[13px] text-label">
-              他プラットフォームの観測データはまだありません。
-            </p>
-          )
+          hasOtherTab ? (
+            crossPosts.length > 0 ? (
+              <CrossPlatformTab
+                posts={crossPosts}
+                axis={crossAxis}
+                binMinutes={timeline.binMinutes}
+                keyMoments={config.keyMoments}
+              />
+            ) : (
+              <p className="rounded-xl border border-line bg-card p-4 text-[13px] text-label">
+                他プラットフォームの観測データはまだありません。
+              </p>
+            )
+          ) : null
         }
       />
 

@@ -116,19 +116,21 @@ describe("buildTopicDisplay", () => {
 });
 
 describe("showOtherTab", () => {
+  const empty = { posts: [] };
+
   it("Searchlight の設定があれば、まだ同期前で0件でも出す", () => {
-    expect(showOtherTab({ hasSearchlight: true }, 0)).toBe(true);
+    expect(showOtherTab({ hasSearchlight: true }, empty)).toBe(true);
   });
 
   it("設定が無くても、取り込んだデータがあれば出す", () => {
-    expect(showOtherTab({ hasSearchlight: false }, 1)).toBe(true);
+    expect(showOtherTab({ hasSearchlight: false }, { posts: [post(0)] })).toBe(true);
   });
 
   it("設定もデータも無ければ出さない", () => {
-    expect(showOtherTab({ hasSearchlight: false }, 0)).toBe(false);
+    expect(showOtherTab({ hasSearchlight: false }, empty)).toBe(false);
   });
 
-  it("件数が読めなかったときは出す", () => {
+  it("ファイルが読めなかったときは出す", () => {
     expect(showOtherTab({ hasSearchlight: false }, null)).toBe(true);
   });
 });
