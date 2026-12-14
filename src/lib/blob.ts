@@ -35,12 +35,11 @@ export const TENANT_INDEX_PATH = "tenants/index.json";
 
 /**
  * put() の cacheControlMaxAge（秒）。@vercel/blob は既定で1ヶ月キャッシュするが、
- * それは「data/*.json を10分毎に上書きし、フロントは revalidate: 600 で読む」
- * この用途には長すぎる（CDN 側が古い応答を最大1ヶ月返し続けかねない）。
+ * それは「data/*.json を10分毎に上書きし、フロントが読む」この用途には長すぎる
+ * （CDN 側が古い応答を最大1ヶ月返し続けかねない）。
  *
- * - SNAPSHOT: notes/timeline/clusters（10分更新）と cumulative report（日次更新・
- *   ただし上書きされ得る）はどちらも「更新され得るファイル」なので、フロントの
- *   revalidate 間隔と揃えて600秒にする。
+ * - SNAPSHOT: data/*.json（10分更新）と cumulative report（日次更新・ただし上書きされ得る）は
+ *   どちらも「更新され得るファイル」なので、10分毎の更新に合わせて600秒にする。
  * - IMMUTABLE: 日次ダイジェストは書き込み後に内容が変わらない（writeText の
  *   immutable オプションが再書き込み自体を拒否する）ので、長寿命キャッシュにしてよい。
  */
@@ -58,7 +57,7 @@ async function resolveUrl(pathname: string): Promise<string | null> {
 
 type ReadOptions = {
   /**
-   * ISR の再検証間隔（秒）。cron からの読み取りは常に最新が必要なので false を渡す。
+   * ISR の再検証間隔（秒）。常に最新が要る読み取り（cron など）と、2MB を超えうる data/*.json は false を渡す。
    */
   revalidate?: number | false;
 };
@@ -90,6 +89,15 @@ export async function readJson<T>(pathname: string, opts?: ReadOptions): Promise
   } catch {
     return null;
   }
+}
+
+/**
+ * トップページが data/*.json を読む口。Next のデータキャッシュは 2MB を超える応答を保存できず、小さいうちに
+ * 入った古い版が再検証のたびに置き換えに失敗して残り続けるので、通さずに Blob CDN に任せる。
+ * no-store なので動的なページ専用（ISR のページで使うと再生成時に DYNAMIC_SERVER_USAGE になる）。
+ */
+export async function readSnapshotJson<T>(pathname: string): Promise<T | null> {
+  return readJson<T>(pathname, { revalidate: false });
 }
 
 export async function readText(pathname: string, opts?: ReadOptions): Promise<string | null> {

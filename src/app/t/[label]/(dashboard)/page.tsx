@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { listDailyReports, readJson, readText, tenantPaths } from "@/lib/blob";
+import { listDailyReports, readSnapshotJson, readText, tenantPaths } from "@/lib/blob";
 import { generateMock, mockPublicConfig, shouldUseMock } from "@/lib/mock";
 import { readPublicTenant } from "@/lib/tenant/publish";
 import { hhmm, isoDate, mmddhhmm, stampJst } from "@/lib/time";
@@ -28,7 +28,7 @@ import { StatCards } from "@/app/_components/StatCards";
 import { Tabs } from "@/app/_components/Tabs";
 import { TimelineExplorer } from "@/app/_components/timeline/TimelineExplorer";
 
-// Blob の3ファイルは10分ごとにしか更新されないため(spec.md §5.2)、ISR も同じ間隔に揃える。
+// searchParams を読むので動的なページ。この値を fetch の既定に使うのはビルド時の事前生成だけなので、実質効かない。
 export const revalidate = 600;
 
 // generateStaticParams は置かない。searchParams を読むページを ISR にすると、初回生成が DYNAMIC_SERVER_USAGE で 500 になる
@@ -79,10 +79,10 @@ export default async function Page({ params, searchParams }: { params: Params; s
     const paths = tenantPaths(slug);
     try {
       [notesFile, clustersFile, timelineFile, crossPostsFile, cumulativeMarkdown, archiveDates] = await Promise.all([
-        readJson<NotesFile>(paths.notes),
-        readJson<ClustersFile>(paths.clusters),
-        readJson<TimelineFile>(paths.timeline),
-        readJson<CrossPostsFile>(paths.crossPosts),
+        readSnapshotJson<NotesFile>(paths.notes),
+        readSnapshotJson<ClustersFile>(paths.clusters),
+        readSnapshotJson<TimelineFile>(paths.timeline),
+        readSnapshotJson<CrossPostsFile>(paths.crossPosts),
         readText(paths.cumulativeReport),
         listDailyReports(slug),
       ]);

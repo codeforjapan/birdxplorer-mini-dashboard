@@ -35,7 +35,7 @@ BirdXplorer REST API
   └─ /api/cron/report           (毎日15:00 JST) LLM④⑤ 日次ダイジェスト＋累積レポート
   └─ /api/cron/searchlight-sync (任意。30分ごと) Searchlight insight の取り込み
 
-Frontend (ISR 600s) ← Blob の JSON / Markdown
+Frontend ← Blob の JSON / Markdown（トップページは動的・日次レポートは ISR 600s）
 ```
 
 - **Neon Postgres** がノート・クラスタ・状態すべての唯一の真実
