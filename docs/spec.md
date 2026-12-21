@@ -406,8 +406,8 @@ type Topic = {
 デザインの詳細は `docs/design.md` を参照。データ供給に関する要件のみここに記す。
 
 - Blob の4ファイル（`notes` / `timeline` / `clusters` / `cross-posts`）と Markdown 2種を fetch
-- トップページは JSON 4種を Next のデータキャッシュを通さずに読み（`cache: "no-store"`）、鮮度は Blob CDN に任せる（上書きは最大60秒で伝わる。§5.3）。データキャッシュは 2MB を超える応答を保存できず、小さいうちに入った古い版が再検証のたびに置き換えに失敗して残り続けるため
-- 日次レポートのページ（ISR）は `notes` / `clusters` を今もデータキャッシュ経由で読んでおり、同じ問題が残る（no-store は再生成時に DYNAMIC_SERVER_USAGE になるため使えない。issue #30）
+- トップページは JSON 4種を Next のデータキャッシュを通さずに読み（`cache: "no-store"`）、鮮度は Blob CDN に任せる（上書きは最大60秒で伝わる。§5.3）。データキャッシュは 2MB を超える応答を保存できず、動的なページでは小さいうちに入った古い版が返され、裏での置き換えにも失敗して残り続けるため
+- 日次レポートのページ（ISR）は `notes` / `clusters` をデータキャッシュ経由で読む。ISR の再生成では古い版を使わず取り直すので、2MB を超えても新しい版で描かれる（Next 16.2.12 で手元・Vercel とも確認。issue #30）
 - Markdown は `revalidate: 600`（10分）
 - クラスタ定義は `clusters.json` から動的に構築する（ハードコード禁止）
 - 除外ノートは既定で非表示。`?showExcluded=1` で閲覧できる管理ビューを用意
