@@ -57,7 +57,7 @@ async function resolveUrl(pathname: string): Promise<string | null> {
 
 type ReadOptions = {
   /**
-   * ISR の再検証間隔（秒）。常に最新が要る読み取り（cron など）と、2MB を超えうる data/*.json は false を渡す。
+   * ISR の再検証間隔（秒）。常に最新が要る読み取り（cron など）と、動的なページで 2MB を超えうる data/*.json を読むときは false を渡す。
    */
   revalidate?: number | false;
 };
@@ -95,6 +95,7 @@ export async function readJson<T>(pathname: string, opts?: ReadOptions): Promise
  * トップページが data/*.json を読む口。Next のデータキャッシュは 2MB を超える応答を保存できず、小さいうちに
  * 入った古い版が再検証のたびに置き換えに失敗して残り続けるので、通さずに Blob CDN に任せる。
  * no-store なので動的なページ専用（ISR のページで使うと再生成時に DYNAMIC_SERVER_USAGE になる）。
+ * ISR のページは要らない。再生成では古い版を使わず取り直すので、保存に失敗しても新しい版で描かれる（issue #30）。
  */
 export async function readSnapshotJson<T>(pathname: string): Promise<T | null> {
   return readJson<T>(pathname, { revalidate: false });

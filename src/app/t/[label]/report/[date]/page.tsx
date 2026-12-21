@@ -60,6 +60,7 @@ export default async function DailyReportPage({ params }: { params: Params }) {
 
   // クラスタ別ブロックの色・件数バッジをその日のダイジェスト範囲(前日15:00〜当日15:00)に
   // 正しく対応させるため、notes/clusters も取得して当日分だけに絞り込む。
+  // 2MB を超えてもデータキャッシュ経由でよい（ISR の再生成は古い版を使わず取り直す。issue #30）
   const [notesFile, clustersFile] = await Promise.all([
     readJson<NotesFile>(paths.notes).catch(() => null),
     readJson<ClustersFile>(paths.clusters).catch(() => null),
